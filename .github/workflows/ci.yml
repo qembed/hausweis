@@ -50,3 +50,4 @@ jobs:
           bash -n infrastructure/postgres/init-databases.sh
           bash -n infrastructure/temporal/init-temporal-databases.sh
           sh -n infrastructure/temporal/setup-schema.sh
+          sh -n infrastructure/temporal/create-default-namespace.sh
