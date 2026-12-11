@@ -138,7 +138,7 @@ PostgreSQL databases per service · Object Storage · Redis (optional)
 | **Notification** | Email, push и внутренние уведомления, статусы доставки | notifications, delivery_attempts, templates |
 | **Audit** | Журнал значимых действий и административных операций | audit_events, audit_exports |
 
-Это целевая карта, а не требование запустить все продуктовые домены одновременно. **Начальный deployable baseline с первого дня:** Identity Service, Organization Service, Access Control Service, API Gateway, NATS JetStream, бизнес PostgreSQL и отдельный Temporal PostgreSQL + Temporal Server + Temporal UI + отдельный Rust Workflow Worker. Organization и Access Control — два самостоятельных процесса, две БД, отдельные runtime/migrator роли, миграции, Docker images и CI. Не объединять их в один deployable. Остальные продуктовые сервисы вводятся вертикальными срезами после согласования API, владельца данных, событий и эксплуатации.
+Это целевая карта, а не требование запустить все продуктовые домены одновременно. **Начальный deployable baseline с первого дня:** Identity Service, Organization Service, Access Control Service, NGINX Gateway, NATS JetStream, бизнес PostgreSQL и отдельный Temporal PostgreSQL + Temporal Server + Temporal UI + отдельный Rust Workflow Worker. Organization и Access Control — два самостоятельных процесса, две БД, отдельные runtime/migrator роли, миграции, Docker images и CI. Не объединять их в один deployable. Остальные продуктовые сервисы вводятся вертикальными срезами после согласования API, владельца данных, событий и эксплуатации.
 
 ### 3.3. Владение данными и связи
 
