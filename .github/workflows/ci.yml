@@ -15,6 +15,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Show pinned toolchain
         run: rustup show active-toolchain
+      - name: Install native build tools
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler pkg-config
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -23,6 +25,12 @@ jobs:
         run: cargo test --workspace
       - name: Build
         run: cargo build --release --workspace
+      - name: Upload resolved Cargo lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: cargo-lockfile
+          path: Cargo.lock
+          if-no-files-found: error
 
   compose:
     runs-on: ubuntu-latest
