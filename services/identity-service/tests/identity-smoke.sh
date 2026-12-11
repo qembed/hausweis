@@ -17,7 +17,7 @@ compose() {
 
 rpc() {
   local method="$1" request_type="$2" response_type="$3" message="$4" expected="$5"
-  printf '%s\n' "$message" | protoc -I proto --encode="${PACKAGE}.${request_type}" "$PROTO_FILE" > /tmp/identity-request.pb
+  printf '%s\n' "$message" | protoc -I proto -I /usr/include --encode="${PACKAGE}.${request_type}" "$PROTO_FILE" > /tmp/identity-request.pb
   local status
   status="$(curl -sS -o /tmp/identity-response.pb -w '%{http_code}' -X POST \
     -H 'Content-Type: application/proto' \
@@ -28,7 +28,7 @@ rpc() {
     return 1
   fi
   if [[ "$expected" == "200" ]]; then
-    protoc -I proto --decode="${PACKAGE}.${response_type}" "$PROTO_FILE" < /tmp/identity-response.pb
+    protoc -I proto -I /usr/include --decode="${PACKAGE}.${response_type}" "$PROTO_FILE" < /tmp/identity-response.pb
   fi
 }
 
@@ -37,7 +37,7 @@ outbox_token() {
   local encoded decoded
   encoded="$(compose exec -T -e "SQL=SELECT encode(payload, 'base64') FROM outbox_events WHERE event_type = '${event_type}' ORDER BY occurred_at DESC LIMIT 1" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
   [[ -n "$encoded" ]] || { echo "missing outbox event: ${event_type}" >&2; return 1; }
-  decoded="$(printf '%s' "$encoded" | base64 -d | protoc -I proto --decode="${PACKAGE}.IdentityOutboxPayload" "$PROTO_FILE")"
+  decoded="$(printf '%s' "$encoded" | base64 -d | protoc -I proto -I /usr/include --decode="${PACKAGE}.IdentityOutboxPayload" "$PROTO_FILE")"
   printf '%s\n' "$decoded" | sed -n 's/^token: "\(.*\)"$/\1/p'
 }
 
