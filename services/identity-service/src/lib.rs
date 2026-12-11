@@ -188,7 +188,7 @@ impl IdentityServiceImpl {
         sqlx::query("INSERT INTO email_verification_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,now() + interval '24 hours')")
             .bind(Uuid::new_v4()).bind(user_id).bind(token_hash(&verification_token)).execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "register verification token"))?;
-        enqueue_outbox(&mut tx, "identity.account.registered", outbox_payload(&user_id.to_string(), &email, &display_name, "", created_at)).await?;
+        enqueue_outbox(&mut tx, "identity.account.registered", outbox_payload(&user_id.to_string(), &email, &display_name, "", 0)).await?;
         enqueue_outbox(&mut tx, "identity.email_verification.requested", outbox_payload(&user_id.to_string(), &email, &display_name, &verification_token, expires_at)).await?;
         tx.commit().await.map_err(|e| internal_db_error(e, "register commit"))?;
         Ok(Response::ok(RegisterResponse {
@@ -219,10 +219,10 @@ impl IdentityServiceImpl {
         let user_id = user_id.expect("active account lookup returns a user id");
         let session_id = Uuid::new_v4();
         let refresh_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
+        let (access_token, access_token_expires_at) = access_token(&user_id.to_string(), &session_id.to_string())?;
         sqlx::query("INSERT INTO sessions (id,user_id,refresh_token_hash,expires_at) VALUES ($1,$2,$3,now() + ($4 * interval '1 day'))")
             .bind(session_id).bind(user_id).bind(token_hash(&refresh_token)).bind(REFRESH_TOKEN_TTL_DAYS)
             .execute(&self.pool).await.map_err(|e| internal_db_error(e, "login create session"))?;
-        let (access_token, access_token_expires_at) = access_token(&user_id.to_string(), &session_id.to_string())?;
         Ok(Response::ok(LoginResponse {
             user_id: user_id.to_string(), access_token, refresh_token,
             access_token_expires_at: Some(access_token_expires_at), ..Default::default()
@@ -264,8 +264,8 @@ impl IdentityServiceImpl {
             .execute(&mut *tx).await.map_err(|e| internal_db_error(e, "refresh create session"))?;
         sqlx::query("UPDATE sessions SET revoked_at=now(),replaced_by_session_id=$2 WHERE id=$1")
             .bind(old_id).bind(new_id).execute(&mut *tx).await.map_err(|e| internal_db_error(e, "refresh rotate old session"))?;
-        tx.commit().await.map_err(|e| internal_db_error(e, "refresh commit"))?;
         let (access_token, access_token_expires_at) = access_token(&user_id.to_string(), &new_id.to_string())?;
+        tx.commit().await.map_err(|e| internal_db_error(e, "refresh commit"))?;
         Ok(Response::ok(RefreshSessionResponse {
             access_token, refresh_token: new_refresh,
             access_token_expires_at: Some(access_token_expires_at), ..Default::default()
@@ -326,10 +326,15 @@ impl IdentityServiceImpl {
 
     async fn reset_password(&self, token: String, new_password: String) -> ServiceResult<ResetPasswordResponse> {
         validate_password(&new_password)?;
+        let token_digest = token_hash(&token);
+        let token_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM password_reset_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now())")
+            .bind(&token_digest).fetch_one(&self.pool).await
+            .map_err(|e| internal_db_error(e, "reset password precheck"))?;
+        if !token_exists { return Err(ConnectError::failed_precondition("password reset token is invalid or expired")); }
         let new_hash = hash_password(new_password).await?;
         let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "reset password begin"))?;
         let row = sqlx::query("SELECT id,user_id FROM password_reset_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE")
-            .bind(token_hash(&token)).fetch_optional(&mut *tx).await.map_err(|e| internal_db_error(e, "reset password lookup"))?;
+            .bind(token_digest).fetch_optional(&mut *tx).await.map_err(|e| internal_db_error(e, "reset password lookup"))?;
         let Some(row) = row else { return Err(ConnectError::failed_precondition("password reset token is invalid or expired")); };
         let token_id: Uuid = row.try_get("id").map_err(|e| internal_db_error(e, "reset token id"))?;
         let user_id: Uuid = row.try_get("user_id").map_err(|e| internal_db_error(e, "reset user id"))?;
