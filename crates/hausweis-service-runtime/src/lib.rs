@@ -80,6 +80,15 @@ pub async fn run(
     pool: PgPool,
     http_addr: &str,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
+    run_with_routes(service_name, pool, http_addr, AxumRouter::new()).await
+}
+
+pub async fn run_with_routes(
+    service_name: &'static str,
+    pool: PgPool,
+    http_addr: &str,
+    extra_routes: AxumRouter,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
     let address: SocketAddr = http_addr.parse()?;
     let listener = TcpListener::bind(address).await?;
 
@@ -88,6 +97,7 @@ pub async fn run(
     let app = AxumRouter::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
+        .merge(extra_routes)
         .with_state(HttpState { pool })
         .fallback_service(connect_router.into_axum_service());
 
