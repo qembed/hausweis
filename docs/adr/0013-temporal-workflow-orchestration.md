@@ -42,16 +42,13 @@ Temporal отвечает за:
 
 ## Внедрение
 
-- Temporal Server, admin-tools and schema tool use the same pinned release.
-- Rust SDK 1.0.0 is Generally Available (GA) and pinned exactly in the Cargo workspace.
-- Local Compose uses the supported `temporalio/server` image; `temporalio/auto-setup` is deprecated and must not be used.
-- The Rust `workflow-worker` is a separate deployable and registers an infrastructure probe workflow.
-
-1. Добавить Temporal Server и Web UI в локальную инфраструктуру.
-2. Добавить Rust SDK/worker foundation после проверки актуального состояния и совместимости Rust SDK.
-3. Определить первый workflow совместно с владельцем доменного процесса.
-4. Покрыть workflow/activity integration tests, retry, duplicate delivery, cancellation и recovery.
-5. До production зафиксировать operational SLO, persistence sizing, backup/restore и security model.
+1. Temporal Server `1.32.3`, `admin-tools 1.32.3` и UI `2.60.1` закреплены в `infrastructure/versions.env`; schema tool и server обновляются согласованно.
+2. Rust SDK `1.0.0` — GA и закреплён точной версией для всех SDK crates в Cargo workspace.
+3. Локальный Compose использует поддерживаемый `temporalio/server`; deprecated `temporalio/auto-setup` не используется.
+4. Отдельный deployable `workflow-worker` регистрирует детерминированный infrastructure probe workflow; CLI starter запускает его и проверяет end-to-end результат.
+5. Первый бизнес-workflow определяется вместе с владельцем доменного сценария. Activities вызывают доменные API/ports и идемпотентны.
+6. Покрыть workflows/activities integration tests, retry, duplicate delivery, cancellation и recovery.
+7. До production зафиксировать operational SLO, persistence sizing, backup/restore и security model.
 
 ## Последствия
 
