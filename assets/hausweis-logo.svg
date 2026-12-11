@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 768 512" role="img" aria-labelledby="title desc">
+  <title id="title">hAusWeis — Паспорт дома</title>
+  <desc id="desc">Знак дома в форме буквы A, горы в форме W и восходящее солнце.</desc>
+  <g fill="none" stroke="#064B35" stroke-width="24" stroke-linecap="square" stroke-linejoin="miter">
+    <path d="M118 275 L250 142 L384 275 L416 244"/>
+    <path d="M332 244 L384 296 L436 244"/>
+    <path d="M384 275 L474 184 L566 275 L650 191"/>
+  </g>
+  <path d="M474 184 A92 92 0 0 1 658 184" fill="#F5A900"/>
+  <g stroke="#F5A900" stroke-width="12" stroke-linecap="round">
+    <path d="M566 66 V38"/><path d="M500 82 L482 56"/><path d="M632 82 L650 56"/>
+    <path d="M456 132 L426 122"/><path d="M676 132 L706 122"/>
+  </g>
+  <g fill="#064B35">
+    <rect x="248" y="286" width="32" height="32"/><rect x="294" y="286" width="32" height="32"/>
+    <rect x="248" y="332" width="32" height="32"/><rect x="294" y="332" width="32" height="32"/>
+  </g>
+  <text x="384" y="450" text-anchor="middle" fill="#064B35" font-family="Arial, Helvetica, sans-serif" font-size="82" font-weight="700" letter-spacing="-3">hAusWeis</text>
+</svg>
