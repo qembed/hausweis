@@ -127,12 +127,6 @@ services:
       - ../centrifugo/config.json:/centrifugo/config.json:ro
     ports:
       - "127.0.0.1:8000:8000"
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/health"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-      start_period: 10s
 
   temporal-postgres:
     image: ${TEMPORAL_POSTGRES_IMAGE:-postgres:16.16-bookworm}
