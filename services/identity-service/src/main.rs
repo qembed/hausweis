@@ -1,6 +1,7 @@
 use std::{env, error::Error};
+use axum::{Json, Router, response::IntoResponse, routing::get};
 
-use hausweis_service_runtime::run;
+use hausweis_service_runtime::run_with_routes;
 use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
@@ -24,10 +25,17 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .max_connections(10)
         .connect(&env::var("DATABASE_URL")?)
         .await?;
-    run(
+    let jwks_routes = Router::new().route("/.well-known/jwks.json", get(|| async {
+        match hausweis_identity_service::jwks_document() {
+            Ok(document) => Json(document).into_response(),
+            Err(error) => { tracing::error!(%error, "JWKS unavailable"); (axum::http::StatusCode::SERVICE_UNAVAILABLE, "JWKS unavailable").into_response() }
+        }
+    }));
+    run_with_routes(
         "identity-service",
         application_pool,
         &env::var("HTTP_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into()),
+        jwks_routes,
     )
     .await
 }
