@@ -1,7 +1,5 @@
 # Local infrastructure
 
-Versions are pinned in `../versions.env`. Copy the repository root `.env.example` to `.env` and replace local placeholders before starting.
+This Compose stack contains PostgreSQL 18, NATS JetStream and self-hosted Temporal with PostgreSQL persistence and Temporal UI. See [DEVELOPMENT.md](./DEVELOPMENT.md) for startup, reset and operational notes.
 
-The initial PostgreSQL major is 18 (latest supported 18.x patch line), rather than PostgreSQL 19.0: Temporal's supported persistence compatibility must be verified against PostgreSQL 19 before upgrading the shared local cluster. PostgreSQL 19 remains an explicit upgrade candidate.
-
-The Compose stack is added incrementally. Do not use floating image tags such as `latest` in committed infrastructure.
+The stack is intentionally local-only: published ports bind to 127.0.0.1. Production requires managed secrets, TLS/mTLS, backups, restore drills, monitoring and a highly available persistence design.
