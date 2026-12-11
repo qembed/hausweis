@@ -1,0 +1,14 @@
+{
+  "engine": {"type": "redis", "redis": {"address": "redis:6379"}},
+  "channel": {
+    "namespaces": [
+      {"name":"user","allow_subscribe_for_client":true,"allow_publish_for_client":false,"allow_presence":true,"allow_history":true,"allow_recovery":true,"history_size":100,"history_ttl":"300s"},
+      {"name":"org","allow_subscribe_for_client":true,"allow_publish_for_client":false,"allow_presence":true,"allow_history":true,"allow_recovery":true,"history_size":100,"history_ttl":"300s"},
+      {"name":"project","allow_subscribe_for_client":true,"allow_publish_for_client":false,"allow_presence":true,"allow_history":true,"allow_recovery":true,"history_size":100,"history_ttl":"300s"},
+      {"name":"construction","allow_subscribe_for_client":true,"allow_publish_for_client":false,"allow_presence":true,"allow_history":true,"allow_recovery":true,"history_size":100,"history_ttl":"300s"},
+      {"name":"document","allow_subscribe_for_client":true,"allow_publish_for_client":false,"allow_presence":true,"allow_history":true,"allow_recovery":true,"history_size":100,"history_ttl":"300s"},
+      {"name":"workflow","allow_subscribe_for_client":true,"allow_publish_for_client":false,"allow_presence":true,"allow_history":true,"allow_recovery":true,"history_size":100,"history_ttl":"300s"}
+    ]
+  },
+  "http_api": {"insecure": false}
+}
