@@ -69,9 +69,9 @@ jobs:
         run: |
           cp .env.example .env
           openssl genpkey -algorithm ED25519 -out /tmp/identity-ed25519.pem
-          PRIVATE_KEY="$(openssl pkcs8 -topk8 -nocrypt -in /tmp/identity-ed25519.pem -outform DER | base64 -w0)"
+          openssl pkcs8 -topk8 -nocrypt -in /tmp/identity-ed25519.pem -outform DER -out /tmp/identity-ed25519.pk8
           PUBLIC_KEY="$(openssl pkey -in /tmp/identity-ed25519.pem -pubout -outform DER | tail -c 32 | base64 -w0 | tr '+/' '-_' | tr -d '=')"
-          sed -i "s|replace-with-base64-pkcs8-der|$PRIVATE_KEY|" .env
+          sed -i "s|/absolute/path/to/identity-ed25519.pk8|/tmp/identity-ed25519.pk8|" .env
           JWKS="{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"kid\":\"hausweis-local-1\",\"x\":\"$PUBLIC_KEY\"}]}"
           sed -i "s|replace-with-matching-public-jwks-json|$JWKS|" .env
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml config --quiet
