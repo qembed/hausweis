@@ -162,7 +162,7 @@ Typed config struct на сервис; никаких scattered env::var. Раз
 | INF-01 | Pin Rust toolchain и workspace | cargo check из чистого clone |
 | INF-02 | Service template | Axum skeleton запускается и отдаёт health |
 | INF-03 | PostgreSQL Compose | Три business DB на PostgreSQL 18.7, отдельный Temporal PostgreSQL 16.16 cluster с двумя DB; scoped runtime/migrator roles, REVOKE CONNECT/CREATE/TEMP FROM PUBLIC |
-| INF-03a | Temporal Server + UI | Version-matched server/admin-tools, schema bootstrap, healthcheck, UI доступна локально |
+| INF-03a | Temporal Server + UI | Version-matched server/admin-tools, schema bootstrap, idempotent default namespace registration, healthcheck, UI доступна локально |
 | INF-03b | Rust workflow-worker | Worker подключается к Temporal и регистрирует smoke workflow |
 | INF-04 | SQLx migrations | Каждый сервис мигрирует только свою БД |
 | INF-05 | NATS JetStream | Воспроизводимая stream/consumer config + smoke test |
@@ -229,7 +229,7 @@ NATS JetStream — транспорт сообщений, а не workflow engin
 
 Temporal принят как **платформа оркестрации длительных бизнес-workflow** для процессов длительностью от часов до месяцев, которым нужны durable state, таймеры, ожидание внешних сигналов, retry policies, компенсации и наблюдаемый ход выполнения.
 
-Temporal входит в стартовый локальный Compose и уже имеет Rust worker foundation. Запускаются self-hosted Server, PostgreSQL persistence (отдельные temporal и temporal_visibility DB), schema bootstrap, Web UI и worker. Worker регистрирует детерминированный infrastructure smoke workflow с durable timer. Первый бизнес-workflow реализуем вместе с конкретным доменным сценарием и его владельцем.
+Temporal входит в стартовый локальный Compose и уже имеет Rust worker foundation. Запускаются self-hosted Server, PostgreSQL persistence (отдельные temporal и temporal_visibility DB), schema bootstrap, default namespace registration, Web UI и worker. Worker регистрирует детерминированный infrastructure smoke workflow с durable timer. Первый бизнес-workflow реализуем вместе с конкретным доменным сценарием и его владельцем.
 
 Temporal управляет последовательностью шагов, durable timers, ожиданием сигналов, retry и восстановлением исполнения. Он не заменяет доменные сервисы, их БД или NATS как общий событийный транспорт. Доменные данные и бизнес-инварианты остаются у сервисов-владельцев; в истории workflow храним только данные, необходимые для оркестрации. Activities вызывают доменные API/порты и должны быть идемпотентными. Workflow-код должен быть детерминированным.
 
