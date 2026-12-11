@@ -80,6 +80,10 @@ jobs:
             done
             curl -fsS "http://127.0.0.1:${port}/readyz" >/dev/null
           done
+          # Centrifugo v6 does not expose a public HTTP health route by default.
+          # Verify the container remains running and Redis responds to commands.
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml ps --status running centrifugo | grep -q centrifugo
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml exec -T redis redis-cli ping | grep -q PONG
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml exec -T postgres sh -ec '
             PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -c "SELECT 1" >/dev/null
             if PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d access_db -c "SELECT 1" >/dev/null 2>&1; then
@@ -100,7 +104,7 @@ jobs:
         if: failure()
         run: |
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml ps -a
-          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml logs --no-color postgres identity-service organization-service access-control-service temporal-postgres temporal-schema temporal temporal-namespace nats workflow-worker
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml logs --no-color postgres identity-service organization-service access-control-service temporal-postgres temporal-schema temporal temporal-namespace nats redis centrifugo workflow-worker
       - name: Validate shell scripts
         run: |
           bash -n infrastructure/postgres/init-databases.sh
