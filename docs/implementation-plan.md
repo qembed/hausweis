@@ -806,7 +806,7 @@ hausweis/
 - ADR-0005: NATS JetStream, naming, retention, retries и DLQ.
 - ADR-0006: Transactional Outbox/Inbox и правила NATS/Temporal orchestration.
 - ADR-0007: API versioning и OpenAPI conventions.
-- ADR-0008: WebSocket MessagePack protocol и reconnect semantics.
+- ADR-0008: WebSocket MessagePack (superseded by ADR-0014); reconnect semantics retained and migrated to Protobuf.
 - ADR-0009: Object storage, document versioning и malware scanning.
 - ADR-0010: аудит, retention и неизменяемость критичных записей.
 - ADR-0011: frontend Dominator + FRP.
