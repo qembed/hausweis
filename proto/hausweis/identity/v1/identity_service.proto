@@ -14,6 +14,12 @@ service IdentityService {
   rpc RefreshSession(RefreshSessionRequest) returns (RefreshSessionResponse);
   // Revokes the session identified by the supplied refresh token.
   rpc Logout(LogoutRequest) returns (LogoutResponse);
+  // Confirms an email address using a single-use verification token.
+  rpc VerifyEmail(VerifyEmailRequest) returns (VerifyEmailResponse);
+  // Requests a password-reset email without revealing account existence.
+  rpc RequestPasswordReset(RequestPasswordResetRequest) returns (RequestPasswordResetResponse);
+  // Sets a new password using a single-use reset token.
+  rpc ResetPassword(ResetPasswordRequest) returns (ResetPasswordResponse);
 }
 
 enum AccountStatus {
@@ -63,4 +69,21 @@ message LogoutRequest {
 
 message LogoutResponse {
   bool revoked = 1;
+}
+
+message VerifyEmailRequest { string token = 1; }
+message VerifyEmailResponse { bool verified = 1; }
+message RequestPasswordResetRequest { string email = 1; }
+message RequestPasswordResetResponse { bool accepted = 1; }
+message ResetPasswordRequest { string token = 1; string new_password = 2; }
+message ResetPasswordResponse { bool reset = 1; }
+
+// Internal Protobuf payload stored in the transactional outbox for the
+// notification worker. The raw token is delivered only to the mail provider.
+message IdentityOutboxPayload {
+  string user_id = 1;
+  string recipient = 2;
+  string display_name = 3;
+  string token = 4;
+  int64 expires_at_unix = 5;
 }

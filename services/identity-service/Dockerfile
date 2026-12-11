@@ -3,9 +3,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends protobuf-compil
 WORKDIR /app
 COPY . .
 RUN cargo build --release -p hausweis-identity-service
+
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gosu && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /app/target/release/hausweis-identity-service /usr/local/bin/hausweis-identity-service
-USER 10001:10001
+COPY services/identity-service/entrypoint.sh /usr/local/bin/hausweis-identity-entrypoint
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/hausweis-identity-service"]
+ENTRYPOINT ["/bin/sh", "/usr/local/bin/hausweis-identity-entrypoint"]

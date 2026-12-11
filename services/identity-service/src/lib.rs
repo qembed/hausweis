@@ -1,38 +1,409 @@
-use sqlx::PgPool;
+use std::{env, sync::OnceLock, time::{SystemTime, UNIX_EPOCH}};
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
+use base64::{engine::general_purpose::{URL_SAFE_NO_PAD, STANDARD}, Engine as _};
+use buffa::Message;
+use buffa_types::google::protobuf::Timestamp;
+use connectrpc::{ConnectError, RequestContext, Response, ServiceRequest, ServiceResult};
+use hausweis_proto::proto::hausweis::identity::v1::{
+    AccountStatus, IdentityOutboxPayload, IdentityService,
+    LoginRequest, LoginResponse, LogoutRequest, LogoutResponse,
+    RefreshSessionRequest, RefreshSessionResponse, RegisterRequest, RegisterResponse,
+    RequestPasswordResetRequest, RequestPasswordResetResponse, ResetPasswordRequest,
+    ResetPasswordResponse, VerifyEmailRequest, VerifyEmailResponse,
+};
+use ring::{digest::{digest, SHA256}, rand::{SecureRandom, SystemRandom}, signature::{Ed25519KeyPair, KeyPair}};
+use sqlx::{PgPool, Row};
+use uuid::Uuid;
+
+const ACCESS_TOKEN_TTL_SECS: u64 = 900;
+const REFRESH_TOKEN_TTL_DAYS: i64 = 30;
+const VERIFICATION_TOKEN_TTL_HOURS: i64 = 24;
+const RESET_TOKEN_TTL_MINUTES: i64 = 30;
+
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     sqlx::migrate!("./migrations").run(pool).await
 }
 
-/// Publish only the public half of the Ed25519 signing key as a JWKS document.
-fn signing_key() -> Result<ring::signature::Ed25519KeyPair, String> {
-    use base64::{engine::general_purpose::STANDARD, Engine as _};
-    let der = if let Ok(path) = std::env::var("IDENTITY_ED25519_PKCS8_PATH") {
+fn now_unix() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+fn random_token() -> Result<String, String> {
+    let mut bytes = [0u8; 32];
+    SystemRandom::new().fill(&mut bytes).map_err(|_| "secure random generator unavailable")?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn token_hash(token: &str) -> Vec<u8> {
+    digest(&SHA256, token.as_bytes()).as_ref().to_vec()
+}
+
+fn validate_email(email: &str) -> bool {
+    let mut parts = email.split('@');
+    let (Some(local), Some(domain), None) = (parts.next(), parts.next(), parts.next()) else { return false };
+    !local.is_empty() && local.len() <= 64 && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.') && email.len() <= 254
+}
+
+fn validate_password(password: &str) -> Result<(), ConnectError> {
+    if password.len() < 12 || password.len() > 128 {
+        return Err(ConnectError::invalid_argument("password must be between 12 and 128 bytes"));
+    }
+    if password.chars().any(char::is_control) {
+        return Err(ConnectError::invalid_argument("password contains unsupported control characters"));
+    }
+    Ok(())
+}
+
+fn hash_password_sync(password: String) -> Result<String, String> {
+    let mut salt_bytes = [0u8; 16];
+    SystemRandom::new().fill(&mut salt_bytes).map_err(|_| "secure random generator unavailable")?;
+    let salt = SaltString::encode_b64(&salt_bytes).map_err(|e| e.to_string())?;
+    Argon2::default().hash_password(password.as_bytes(), &salt)
+        .map(|hash| hash.to_string()).map_err(|e| e.to_string())
+}
+
+async fn hash_password(password: String) -> Result<String, ConnectError> {
+    tokio::task::spawn_blocking(move || hash_password_sync(password)).await
+        .map_err(|_| ConnectError::internal("password hashing task failed"))?
+        .map_err(|_| ConnectError::internal("password hashing failed"))
+}
+
+fn verify_password_sync(password: String, encoded: String) -> bool {
+    let Ok(parsed) = PasswordHash::new(&encoded) else { return false };
+    Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok()
+}
+
+fn dummy_password_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| {
+        let salt = SaltString::encode_b64(b"hausweis-dummy-salt-2026").expect("static salt is valid");
+        Argon2::default().hash_password(b"not-a-real-account-password", &salt)
+            .expect("static dummy password hash succeeds").to_string()
+    })
+}
+
+async fn verify_password(password: String, encoded: String) -> Result<bool, ConnectError> {
+    tokio::task::spawn_blocking(move || verify_password_sync(password, encoded)).await
+        .map_err(|_| ConnectError::internal("password verification task failed"))
+}
+
+fn signing_key() -> Result<Ed25519KeyPair, String> {
+    let der = if let Ok(path) = env::var("IDENTITY_ED25519_PKCS8_PATH") {
         std::fs::read(path).map_err(|e| format!("cannot read Identity signing key: {e}"))?
     } else {
-        let encoded = std::env::var("IDENTITY_ED25519_PKCS8_BASE64").map_err(|_| "missing Identity signing key")?;
+        let encoded = env::var("IDENTITY_ED25519_PKCS8_BASE64").map_err(|_| "missing Identity signing key")?;
         STANDARD.decode(encoded).map_err(|e| format!("invalid PKCS#8 base64: {e}"))?
     };
-    ring::signature::Ed25519KeyPair::from_pkcs8(&der).map_err(|_| "invalid Ed25519 PKCS#8 key".into())
+    // OpenSSL genpkey emits PKCS#8 v1 (without the public key); ring's
+    // maybe_unchecked parser accepts v1 and v2 and derives the public key for v1.
+    Ed25519KeyPair::from_pkcs8_maybe_unchecked(&der).map_err(|_| "invalid Ed25519 PKCS#8 key".into())
 }
 
 pub fn jwks_document() -> Result<serde_json::Value, String> {
-    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-    use ring::signature::KeyPair;
     let pair = signing_key()?;
-    let kid = std::env::var("IDENTITY_JWT_KID").unwrap_or_else(|_| "hausweis-dev-1".into());
+    let kid = env::var("IDENTITY_JWT_KID").unwrap_or_else(|_| "hausweis-dev-1".into());
     Ok(serde_json::json!({"keys":[{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":kid,"x":URL_SAFE_NO_PAD.encode(pair.public_key().as_ref())}]}))
 }
 
-/// Sign a short-lived EdDSA access token. Refresh/session lifecycle remains owned by Identity use cases.
 pub fn sign_access_token(subject: &str, issuer: &str, audience: &str, expires_at: u64) -> Result<String, String> {
-    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    sign_access_token_with_session(subject, issuer, audience, expires_at, None)
+}
+
+fn sign_access_token_with_session(subject: &str, issuer: &str, audience: &str, expires_at: u64, session_id: Option<&str>) -> Result<String, String> {
     let pair = signing_key()?;
-    let kid = std::env::var("IDENTITY_JWT_KID").unwrap_or_else(|_| "hausweis-dev-1".into());
+    let kid = env::var("IDENTITY_JWT_KID").unwrap_or_else(|_| "hausweis-dev-1".into());
     let header = serde_json::json!({"alg":"EdDSA","typ":"JWT","kid":kid});
-    let claims = serde_json::json!({"sub":subject,"iss":issuer,"aud":audience,"exp":expires_at});
+    let mut claims = serde_json::json!({"sub":subject,"iss":issuer,"aud":audience,"exp":expires_at});
+    if let Some(sid) = session_id { claims["sid"] = serde_json::Value::String(sid.to_owned()); }
     let header = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).map_err(|e| e.to_string())?);
     let claims = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).map_err(|e| e.to_string())?);
     let input = format!("{header}.{claims}");
     let signature = URL_SAFE_NO_PAD.encode(pair.sign(input.as_bytes()).as_ref());
     Ok(format!("{input}.{signature}"))
+}
+
+fn access_token(user_id: &str, session_id: &str) -> Result<(String, Timestamp), ConnectError> {
+    let now = now_unix();
+    let expires = now + ACCESS_TOKEN_TTL_SECS;
+    let issuer = env::var("IDENTITY_JWT_ISSUER").unwrap_or_else(|_| "https://api.hausweis.local".into());
+    let audience = env::var("IDENTITY_JWT_AUDIENCE").unwrap_or_else(|_| "hausweis-api".into());
+    let token = sign_access_token_with_session(user_id, &issuer, &audience, expires, Some(session_id))
+        .map_err(|_| ConnectError::unavailable("Identity signing key unavailable"))?;
+    Ok((token, Timestamp::from_unix_secs(expires as i64)))
+}
+
+fn outbox_payload(user_id: &str, recipient: &str, display_name: &str, token: &str, expires_at: u64) -> Vec<u8> {
+    IdentityOutboxPayload {
+        user_id: user_id.to_owned(),
+        recipient: recipient.to_owned(),
+        display_name: display_name.to_owned(),
+        token: token.to_owned(),
+        expires_at_unix: expires_at as i64,
+        ..Default::default()
+    }.encode_to_vec()
+}
+
+async fn enqueue_outbox(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    event_type: &str,
+    payload: Vec<u8>,
+) -> Result<(), ConnectError> {
+    sqlx::query("INSERT INTO outbox_events (id, event_type, event_version, payload) VALUES ($1, $2, 1, $3)")
+        .bind(Uuid::new_v4()).bind(event_type).bind(payload).execute(&mut **tx).await
+        .map_err(|e| { tracing::error!(%e, "identity outbox insert failed"); ConnectError::internal("could not persist Identity event") })?;
+    Ok(())
+}
+
+fn internal_db_error(error: sqlx::Error, context: &'static str) -> ConnectError {
+    tracing::error!(%error, context, "Identity database operation failed");
+    ConnectError::internal("Identity operation failed")
+}
+
+#[derive(Clone)]
+pub struct IdentityServiceImpl {
+    pool: PgPool,
+}
+
+impl IdentityServiceImpl {
+    pub fn new(pool: PgPool) -> Self { Self { pool } }
+
+    async fn register(&self, email: String, password: String, display_name: String) -> ServiceResult<RegisterResponse> {
+        let email = email.trim().to_lowercase();
+        let display_name = display_name.trim().to_owned();
+        if !validate_email(&email) { return Err(ConnectError::invalid_argument("valid email is required")); }
+        if display_name.is_empty() || display_name.len() > 120 { return Err(ConnectError::invalid_argument("display name must be between 1 and 120 bytes")); }
+        validate_password(&password)?;
+        let password_hash = hash_password(password).await?;
+        let verification_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
+        let user_id = Uuid::new_v4();
+        let created_at = now_unix();
+        let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "register begin"))?;
+        let insert = sqlx::query("INSERT INTO accounts (id,email,email_normalized,password_hash,display_name,status) VALUES ($1,$2,$2,$3,$4,1)")
+            .bind(user_id).bind(&email).bind(password_hash).bind(&display_name).execute(&mut *tx).await;
+        if let Err(error) = insert {
+            if error.as_database_error().and_then(|e| e.code()).as_deref() == Some("23505") {
+                return Err(ConnectError::already_exists("an account with this email already exists"));
+            }
+            return Err(internal_db_error(error, "register account"));
+        }
+        let expires_at = created_at + VERIFICATION_TOKEN_TTL_HOURS as u64 * 3600;
+        sqlx::query("INSERT INTO email_verification_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,now() + interval '24 hours')")
+            .bind(Uuid::new_v4()).bind(user_id).bind(token_hash(&verification_token)).execute(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "register verification token"))?;
+        enqueue_outbox(&mut tx, "identity.account.registered", outbox_payload(&user_id.to_string(), &email, &display_name, "", 0)).await?;
+        enqueue_outbox(&mut tx, "identity.email_verification.requested", outbox_payload(&user_id.to_string(), &email, &display_name, &verification_token, expires_at)).await?;
+        tx.commit().await.map_err(|e| internal_db_error(e, "register commit"))?;
+        Response::ok(RegisterResponse {
+            user_id: user_id.to_string(),
+            account_status: AccountStatus::ACCOUNT_STATUS_PENDING_VERIFICATION.into(),
+            created_at: Some(Timestamp::from_unix_secs(created_at as i64)).into(),
+            ..Default::default()
+        })
+    }
+
+    async fn login(&self, email: String, password: String) -> ServiceResult<LoginResponse> {
+        let email = email.trim().to_lowercase();
+        let row = sqlx::query("SELECT id, password_hash, status FROM accounts WHERE email_normalized=$1")
+            .bind(&email).fetch_optional(&self.pool).await
+            .map_err(|e| internal_db_error(e, "login lookup"))?;
+        let (user_id, password_hash, status) = match row {
+            Some(row) => (
+                Some(row.try_get::<Uuid, _>("id").map_err(|e| internal_db_error(e, "login user id"))?),
+                row.try_get::<String, _>("password_hash").map_err(|e| internal_db_error(e, "login password hash"))?,
+                row.try_get::<i16, _>("status").map_err(|e| internal_db_error(e, "login status"))?,
+            ),
+            None => (None, dummy_password_hash().to_owned(), 0),
+        };
+        let password_valid = verify_password(password, password_hash).await?;
+        if !password_valid || status != 2 {
+            return Err(ConnectError::unauthenticated("invalid email or password"));
+        }
+        let user_id = user_id.expect("active account lookup returns a user id");
+        let session_id = Uuid::new_v4();
+        let refresh_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
+        let (access_token, access_token_expires_at) = access_token(&user_id.to_string(), &session_id.to_string())?;
+        sqlx::query("INSERT INTO sessions (id,user_id,refresh_token_hash,expires_at) VALUES ($1,$2,$3,now() + make_interval(days => $4::int))")
+            .bind(session_id).bind(user_id).bind(token_hash(&refresh_token)).bind(REFRESH_TOKEN_TTL_DAYS)
+            .execute(&self.pool).await.map_err(|e| internal_db_error(e, "login create session"))?;
+        Response::ok(LoginResponse {
+            user_id: user_id.to_string(), access_token, refresh_token,
+            access_token_expires_at: Some(access_token_expires_at).into(), ..Default::default()
+        })
+    }
+
+    async fn refresh(&self, refresh_token: String) -> ServiceResult<RefreshSessionResponse> {
+        if refresh_token.is_empty() || refresh_token.len() > 256 { return Err(ConnectError::unauthenticated("invalid refresh token")); }
+        let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "refresh begin"))?;
+        let row = sqlx::query(
+            "SELECT s.id AS session_id,s.user_id,extract(epoch from s.expires_at)::bigint AS expires_at,(s.revoked_at IS NOT NULL) AS revoked,s.replaced_by_session_id,a.status FROM sessions s JOIN accounts a ON a.id=s.user_id WHERE s.refresh_token_hash=$1 FOR UPDATE OF s"
+        ).bind(token_hash(&refresh_token)).fetch_optional(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "refresh lookup"))?;
+        let Some(row) = row else { return Err(ConnectError::unauthenticated("invalid refresh token")); };
+        let old_id: Uuid = row.try_get("session_id").map_err(|e| internal_db_error(e, "refresh session id"))?;
+        let user_id: Uuid = row.try_get("user_id").map_err(|e| internal_db_error(e, "refresh user id"))?;
+        let expires_at: i64 = row.try_get("expires_at").map_err(|e| internal_db_error(e, "refresh expiry"))?;
+        let revoked: bool = row.try_get("revoked").map_err(|e| internal_db_error(e, "refresh revoked"))?;
+        let replaced_by: Option<Uuid> = row.try_get("replaced_by_session_id").map_err(|e| internal_db_error(e, "refresh replacement"))?;
+        let status: i16 = row.try_get("status").map_err(|e| internal_db_error(e, "refresh account status"))?;
+        if revoked {
+            if replaced_by.is_some() {
+                sqlx::query("UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1").bind(user_id).execute(&mut *tx).await
+                    .map_err(|e| internal_db_error(e, "refresh replay revocation"))?;
+                tx.commit().await.map_err(|e| internal_db_error(e, "refresh replay commit"))?;
+            }
+            return Err(ConnectError::unauthenticated("invalid refresh token"));
+        }
+        if expires_at <= now_unix() as i64 || status != 2 {
+            sqlx::query("UPDATE sessions SET revoked_at=now() WHERE id=$1").bind(old_id).execute(&mut *tx).await
+                .map_err(|e| internal_db_error(e, "refresh expired session"))?;
+            tx.commit().await.map_err(|e| internal_db_error(e, "refresh expired commit"))?;
+            return Err(ConnectError::unauthenticated("invalid refresh token"));
+        }
+        let new_id = Uuid::new_v4();
+        let new_refresh = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
+        sqlx::query("INSERT INTO sessions (id,user_id,refresh_token_hash,expires_at) VALUES ($1,$2,$3,now() + make_interval(days => $4::int))")
+            .bind(new_id).bind(user_id).bind(token_hash(&new_refresh)).bind(REFRESH_TOKEN_TTL_DAYS)
+            .execute(&mut *tx).await.map_err(|e| internal_db_error(e, "refresh create session"))?;
+        sqlx::query("UPDATE sessions SET revoked_at=now(),replaced_by_session_id=$2 WHERE id=$1")
+            .bind(old_id).bind(new_id).execute(&mut *tx).await.map_err(|e| internal_db_error(e, "refresh rotate old session"))?;
+        let (access_token, access_token_expires_at) = access_token(&user_id.to_string(), &new_id.to_string())?;
+        tx.commit().await.map_err(|e| internal_db_error(e, "refresh commit"))?;
+        Response::ok(RefreshSessionResponse {
+            access_token, refresh_token: new_refresh,
+            access_token_expires_at: Some(access_token_expires_at).into(), ..Default::default()
+        })
+    }
+
+    async fn logout(&self, refresh_token: String) -> ServiceResult<LogoutResponse> {
+        if refresh_token.is_empty() || refresh_token.len() > 256 { return Response::ok(LogoutResponse { revoked: false, ..Default::default() }); }
+        let result = sqlx::query("UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE refresh_token_hash=$1 AND revoked_at IS NULL")
+            .bind(token_hash(&refresh_token)).execute(&self.pool).await
+            .map_err(|e| internal_db_error(e, "logout"))?;
+        Response::ok(LogoutResponse { revoked: result.rows_affected() > 0, ..Default::default() })
+    }
+
+    async fn verify_email(&self, token: String) -> ServiceResult<VerifyEmailResponse> {
+        let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "verify email begin"))?;
+        let row = sqlx::query("SELECT id,user_id FROM email_verification_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE")
+            .bind(token_hash(&token)).fetch_optional(&mut *tx).await.map_err(|e| internal_db_error(e, "verify email lookup"))?;
+        let Some(row) = row else { return Err(ConnectError::failed_precondition("verification token is invalid or expired")); };
+        let token_id: Uuid = row.try_get("id").map_err(|e| internal_db_error(e, "verify email token id"))?;
+        let user_id: Uuid = row.try_get("user_id").map_err(|e| internal_db_error(e, "verify email user id"))?;
+        sqlx::query("UPDATE email_verification_tokens SET consumed_at=now() WHERE id=$1").bind(token_id).execute(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "verify email consume"))?;
+        let activated = sqlx::query("UPDATE accounts SET status=2,email_verified_at=now(),updated_at=now() WHERE id=$1 AND status=1").bind(user_id).execute(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "verify email activate"))?;
+        if activated.rows_affected() != 1 {
+            return Err(ConnectError::failed_precondition("account cannot be activated"));
+        }
+        enqueue_outbox(&mut tx, "identity.account.activated", outbox_payload(&user_id.to_string(), "", "", "", now_unix())).await?;
+        tx.commit().await.map_err(|e| internal_db_error(e, "verify email commit"))?;
+        Response::ok(VerifyEmailResponse { verified: true, ..Default::default() })
+    }
+
+    async fn request_password_reset(&self, email: String) -> ServiceResult<RequestPasswordResetResponse> {
+        let normalized = email.trim().to_lowercase();
+        if !validate_email(&normalized) {
+            return Response::ok(RequestPasswordResetResponse { accepted: true, ..Default::default() });
+        }
+        let row = sqlx::query("SELECT id,email,display_name FROM accounts WHERE email_normalized=$1 AND status=2")
+            .bind(&normalized).fetch_optional(&self.pool).await.map_err(|e| internal_db_error(e, "password reset lookup"))?;
+        if let Some(row) = row {
+            let user_id: Uuid = row.try_get("id").map_err(|e| internal_db_error(e, "password reset user id"))?;
+            let recipient: String = row.try_get("email").map_err(|e| internal_db_error(e, "password reset email"))?;
+            let display_name: String = row.try_get("display_name").map_err(|e| internal_db_error(e, "password reset display name"))?;
+            let token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
+            let expires_at = now_unix() + RESET_TOKEN_TTL_MINUTES as u64 * 60;
+            let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "password reset begin"))?;
+            sqlx::query("UPDATE password_reset_tokens SET consumed_at=now() WHERE user_id=$1 AND consumed_at IS NULL").bind(user_id).execute(&mut *tx).await
+                .map_err(|e| internal_db_error(e, "password reset invalidate prior"))?;
+            sqlx::query("INSERT INTO password_reset_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,now() + interval '30 minutes')")
+                .bind(Uuid::new_v4()).bind(user_id).bind(token_hash(&token)).execute(&mut *tx).await
+                .map_err(|e| internal_db_error(e, "password reset token"))?;
+            enqueue_outbox(&mut tx, "identity.password_reset.requested", outbox_payload(&user_id.to_string(), &recipient, &display_name, &token, expires_at)).await?;
+            tx.commit().await.map_err(|e| internal_db_error(e, "password reset commit"))?;
+        }
+        Response::ok(RequestPasswordResetResponse { accepted: true, ..Default::default() })
+    }
+
+    async fn reset_password(&self, token: String, new_password: String) -> ServiceResult<ResetPasswordResponse> {
+        validate_password(&new_password)?;
+        let token_digest = token_hash(&token);
+        let token_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM password_reset_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now())")
+            .bind(&token_digest).fetch_one(&self.pool).await
+            .map_err(|e| internal_db_error(e, "reset password precheck"))?;
+        if !token_exists { return Err(ConnectError::failed_precondition("password reset token is invalid or expired")); }
+        let new_hash = hash_password(new_password).await?;
+        let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "reset password begin"))?;
+        let row = sqlx::query("SELECT id,user_id FROM password_reset_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE")
+            .bind(token_digest).fetch_optional(&mut *tx).await.map_err(|e| internal_db_error(e, "reset password lookup"))?;
+        let Some(row) = row else { return Err(ConnectError::failed_precondition("password reset token is invalid or expired")); };
+        let token_id: Uuid = row.try_get("id").map_err(|e| internal_db_error(e, "reset token id"))?;
+        let user_id: Uuid = row.try_get("user_id").map_err(|e| internal_db_error(e, "reset user id"))?;
+        sqlx::query("UPDATE password_reset_tokens SET consumed_at=now() WHERE id=$1").bind(token_id).execute(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "reset consume"))?;
+        sqlx::query("UPDATE accounts SET password_hash=$2,updated_at=now() WHERE id=$1").bind(user_id).bind(new_hash).execute(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "reset account password"))?;
+        sqlx::query("UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1").bind(user_id).execute(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "reset revoke sessions"))?;
+        tx.commit().await.map_err(|e| internal_db_error(e, "reset password commit"))?;
+        Response::ok(ResetPasswordResponse { reset: true, ..Default::default() })
+    }
+}
+
+#[allow(refining_impl_trait)]
+impl IdentityService for IdentityServiceImpl {
+    async fn register(&self, _ctx: RequestContext, request: ServiceRequest<'_, RegisterRequest>) -> ServiceResult<RegisterResponse> {
+        self.register(request.email.to_string(), request.password.to_string(), request.display_name.to_string()).await
+    }
+    async fn login(&self, _ctx: RequestContext, request: ServiceRequest<'_, LoginRequest>) -> ServiceResult<LoginResponse> {
+        self.login(request.email.to_string(), request.password.to_string()).await
+    }
+    async fn refresh_session(&self, _ctx: RequestContext, request: ServiceRequest<'_, RefreshSessionRequest>) -> ServiceResult<RefreshSessionResponse> {
+        self.refresh(request.refresh_token.to_string()).await
+    }
+    async fn logout(&self, _ctx: RequestContext, request: ServiceRequest<'_, LogoutRequest>) -> ServiceResult<LogoutResponse> {
+        self.logout(request.refresh_token.to_string()).await
+    }
+    async fn verify_email(&self, _ctx: RequestContext, request: ServiceRequest<'_, VerifyEmailRequest>) -> ServiceResult<VerifyEmailResponse> {
+        self.verify_email(request.token.to_string()).await
+    }
+    async fn request_password_reset(&self, _ctx: RequestContext, request: ServiceRequest<'_, RequestPasswordResetRequest>) -> ServiceResult<RequestPasswordResetResponse> {
+        self.request_password_reset(request.email.to_string()).await
+    }
+    async fn reset_password(&self, _ctx: RequestContext, request: ServiceRequest<'_, ResetPasswordRequest>) -> ServiceResult<ResetPasswordResponse> {
+        self.reset_password(request.token.to_string(), request.new_password.to_string()).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn refresh_tokens_are_random_and_only_hashes_are_stored() {
+        let a = random_token().unwrap();
+        let b = random_token().unwrap();
+        assert_ne!(a, b);
+        assert_ne!(token_hash(&a), a.as_bytes());
+        assert_eq!(token_hash(&a).len(), 32);
+    }
+    #[test]
+    fn email_validation_rejects_malformed_addresses() {
+        assert!(validate_email("person@example.com"));
+        assert!(!validate_email("not-an-email"));
+        assert!(!validate_email("@example.com"));
+    }
+    #[test]
+    fn password_policy_rejects_short_values() {
+        assert!(validate_password("short").is_err());
+        assert!(validate_password("a sufficiently long passphrase").is_ok());
+    }
+    #[test]
+    fn argon2id_password_hashes_verify_without_storing_plaintext() {
+        let password = "a sufficiently long passphrase".to_owned();
+        let encoded = hash_password_sync(password.clone()).unwrap();
+        assert_ne!(encoded, password);
+        assert!(verify_password_sync(password, encoded.clone()));
+        assert!(!verify_password_sync("a different passphrase".into(), encoded));
+    }
 }

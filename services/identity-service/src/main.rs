@@ -1,7 +1,8 @@
-use std::{env, error::Error};
+use std::{env, error::Error, sync::Arc};
 use axum::{Json, Router, response::IntoResponse, routing::get};
-
-use hausweis_service_runtime::run_with_routes;
+use connectrpc::Router as ConnectRouter;
+use hausweis_identity_service::{migrate, IdentityServiceImpl, jwks_document};
+use hausweis_service_runtime::run_with_routes_and_connect;
 use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
@@ -18,7 +19,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .max_connections(2)
         .connect(&env::var("MIGRATOR_DATABASE_URL")?)
         .await?;
-    hausweis_identity_service::migrate(&migration_pool).await?;
+    migrate(&migration_pool).await?;
     migration_pool.close().await;
 
     let application_pool = PgPoolOptions::new()
@@ -26,16 +27,21 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .connect(&env::var("DATABASE_URL")?)
         .await?;
     let jwks_routes = Router::new().route("/.well-known/jwks.json", get(|| async {
-        match hausweis_identity_service::jwks_document() {
+        match jwks_document() {
             Ok(document) => Json(document).into_response(),
-            Err(error) => { tracing::error!(%error, "JWKS unavailable"); (axum::http::StatusCode::SERVICE_UNAVAILABLE, "JWKS unavailable").into_response() }
+            Err(error) => {
+                tracing::error!(%error, "JWKS unavailable");
+                (axum::http::StatusCode::SERVICE_UNAVAILABLE, "JWKS unavailable").into_response()
+            }
         }
     }));
-    run_with_routes(
+    let connect_services = ConnectRouter::new()
+        .add_service(Arc::new(IdentityServiceImpl::new(application_pool.clone())));
+    run_with_routes_and_connect(
         "identity-service",
         application_pool,
         &env::var("HTTP_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into()),
         jwks_routes,
-    )
-    .await
+        connect_services,
+    ).await
 }
