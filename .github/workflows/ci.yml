@@ -80,13 +80,9 @@ jobs:
             done
             curl -fsS "http://127.0.0.1:${port}/readyz" >/dev/null
           done
-          for endpoint in http://127.0.0.1:8000/health; do
-            for attempt in $(seq 1 30); do
-              if curl -fsS "$endpoint" >/dev/null; then break; fi
-              sleep 2
-            done
-            curl -fsS "$endpoint" >/dev/null
-          done
+          # Centrifugo v6 does not expose a public HTTP health route by default.
+          # Verify the container remains running and Redis responds to commands.
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml ps --status running centrifugo | grep -q centrifugo
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml exec -T redis redis-cli ping | grep -q PONG
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml exec -T postgres sh -ec '
             PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -c "SELECT 1" >/dev/null
