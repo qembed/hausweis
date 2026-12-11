@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package hausweis.identity.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// IdentityService owns account credentials and authentication sessions.
+service IdentityService {
+  // Creates an account and starts the email-verification flow.
+  rpc Register(RegisterRequest) returns (RegisterResponse);
+  // Authenticates credentials and creates a refreshable session.
+  rpc Login(LoginRequest) returns (LoginResponse);
+  // Rotates a refresh token and returns a new token pair.
+  rpc RefreshSession(RefreshSessionRequest) returns (RefreshSessionResponse);
+  // Revokes the session identified by the supplied refresh token.
+  rpc Logout(LogoutRequest) returns (LogoutResponse);
+}
+
+enum AccountStatus {
+  ACCOUNT_STATUS_UNSPECIFIED = 0;
+  ACCOUNT_STATUS_PENDING_VERIFICATION = 1;
+  ACCOUNT_STATUS_ACTIVE = 2;
+  ACCOUNT_STATUS_LOCKED = 3;
+}
+
+message RegisterRequest {
+  string email = 1;
+  string password = 2;
+  string display_name = 3;
+}
+
+message RegisterResponse {
+  string user_id = 1;
+  AccountStatus account_status = 2;
+  google.protobuf.Timestamp created_at = 3;
+}
+
+message LoginRequest {
+  string email = 1;
+  string password = 2;
+}
+
+message LoginResponse {
+  string user_id = 1;
+  string access_token = 2;
+  string refresh_token = 3;
+  google.protobuf.Timestamp access_token_expires_at = 4;
+}
+
+message RefreshSessionRequest {
+  string refresh_token = 1;
+}
+
+message RefreshSessionResponse {
+  string access_token = 1;
+  string refresh_token = 2;
+  google.protobuf.Timestamp access_token_expires_at = 3;
+}
+
+message LogoutRequest {
+  string refresh_token = 1;
+}
+
+message LogoutResponse {
+  bool revoked = 1;
+}

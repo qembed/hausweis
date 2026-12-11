@@ -892,13 +892,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "hausweis-proto"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "prost-build",
+ "prost-types",
+]
+
+[[package]]
+name = "hausweis-rpc"
+version = "0.1.0"
+dependencies = [
+ "hausweis-proto",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+]
+
+[[package]]
 name = "hausweis-service-template"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "hausweis-rpc",
  "serde_json",
  "sqlx",
  "tokio",
+ "tonic",
  "tracing",
  "tracing-subscriber",
 ]
@@ -2904,6 +2925,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4afa42e3e9b8699a6306ba7dc44fb6f276300b0e1ea1a53f6e7a1571575c7673"
 dependencies = [
  "async-trait",
+ "axum",
  "base64 0.22.1",
  "bytes",
  "flate2",
@@ -3774,3 +3796,4 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+

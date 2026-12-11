@@ -62,6 +62,8 @@ hAusWeis — не просто CRM для строительных компан�
 | Client realtime | WebSocket binary frames + Protobuf |
 | Event transport | NATS JetStream + Protobuf |
 | Contract source | Shared `.proto` + Buf |
+| Shared Protobuf messages | `hausweis-proto` (Prost; native + WASM) |
+| Generated backend RPC | `hausweis-rpc` (Tonic; backend only) |
 | External integrations | REST/JSON + OpenAPI only when required by provider |
 | Event broker | NATS JetStream |
 | Cache / ephemeral state | Redis — по необходимости |

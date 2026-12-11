@@ -2,6 +2,10 @@
 
 All domain events published through NATS JetStream are serialized as Protobuf. The canonical transport envelope is `hausweis.events.v1.EventEnvelope` in [proto/hausweis/events/v1/event_envelope.proto](../../proto/hausweis/events/v1/event_envelope.proto). Each event payload is a separately defined, versioned Protobuf message. NATS subjects use `hausweis.<event_type>.v<event_version>` (for example `hausweis.organization.membership.activated.v1`); the envelope's `event_type` itself never embeds the version suffix.
 
+## Rust serialization
+
+Backend publishers and consumers use the shared `hausweis-proto` crate. Serialize the envelope with `hausweis_proto::encode_message(&envelope)`; decode received JetStream payload bytes with `hausweis_proto::decode_message::<EventEnvelope>(&payload)`. Event-specific payload bytes are encoded and decoded with the same generic helpers. The crate contains no NATS client dependency: broker connection, acknowledgements, retries and Outbox/Inbox transactions remain in the messaging adapter.
+
 ## Rules
 
 - `event_id` is a globally unique UUID used for Inbox deduplication.

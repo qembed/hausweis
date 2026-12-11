@@ -21,6 +21,8 @@ hausweis/
 │   ├── contractor-spa/
 │   └── global-admin-spa/
 ├── crates/
+│   ├── hausweis-proto/   # shared generated messages; native + WASM
+│   ├── hausweis-rpc/     # generated Tonic clients/servers; backend only
 │   ├── config/
 │   ├── observability/
 │   ├── messaging/
@@ -29,6 +31,8 @@ hausweis/
 ├── proto/
 │   ├── hausweis/transport/v1/
 │   ├── hausweis/events/v1/
+│   ├── hausweis/infrastructure/v1/
+│   ├── hausweis/identity/v1/
 │   └── buf.yaml
 ├── contracts/
 │   └── external/  # OpenAPI/JSON only for third-party boundaries
@@ -46,7 +50,13 @@ Backend сервисы и инфраструктурные crates входят �
 
 ## 3. Контракты и генерация Protobuf
 
-`proto/` — единый источник истины для внутренних API, WebSocket frames, NATS events и бизнес-payload Temporal. Контракты используют package names с major version (`...v1`), не переиспользуют номера полей и проходят `buf lint` + `buf breaking` в CI. Rust code generation выполняется из тех же `.proto` для native backend и WASM-клиента; generated code не правится вручную. Для gRPC используется Tonic, для WASM/WebSocket — Protobuf-кодек без gRPC transport. Temporal's own service protocol не заменяется нашими контрактами.
+`proto/` — единый источник истины для внутренних API, WebSocket frames, NATS events и бизнес-payload Temporal. Контракты используют package names с major version (`...v1`), не переиспользуют номера полей и проходят `buf lint` + `buf breaking` в CI.
+
+- `hausweis-proto` генерирует общие message types и encode/decode helpers из всех прикладных `.proto`; crate не зависит от Tokio, Axum, Tonic или NATS и проверяется для `wasm32-unknown-unknown`.
+- `hausweis-rpc` генерирует Tonic client/server interfaces и зависит от `hausweis-proto`; он используется только backend-сервисами.
+- Generated Rust output создаётся Cargo build scripts в `OUT_DIR`, не коммитится и не редактируется вручную. CI каждый раз генерирует и компилирует его из актуального `proto/`.
+- Axum обслуживает HTTP и browser WebSocket; Tonic обслуживает внутренний gRPC. Tonic transport не попадает в WASM dependency graph.
+- Temporal's own service protocol не заменяется нашими контрактами.
 
 Внешние REST/JSON/OpenAPI схемы допустимы только для интеграций с провайдерами, которые требуют JSON; они не являются внутренним контрактным источником.
 
@@ -169,7 +179,8 @@ Typed config struct на сервис; никаких scattered env::var. Раз
 | ID | Задача | Критерий приёмки |
 |---|---|---|
 | INF-01 | Pin Rust toolchain и workspace | cargo check из чистого clone |
-| INF-02 | Service template | Axum skeleton запускается и отдаёт health |
+| INF-02 | Service template | Axum HTTP + Tonic gRPC skeleton запускается; RuntimeService отвечает на readiness RPC |
+| INF-02b | Shared Protobuf runtime | `hausweis-proto` собирается native и wasm32; `hausweis-rpc` генерирует backend client/server stubs из общего IDL |
 | INF-02a | MVP service deployables | Identity, Organization и Access Control имеют отдельные binaries/images, конфигурацию, DB roles, migrations, health endpoints и CI jobs; Organization и ACL не объединяются |
 | INF-03 | PostgreSQL Compose | Три business DB на PostgreSQL 18.7, отдельный Temporal PostgreSQL 16.16 cluster с двумя DB; scoped runtime/migrator roles, REVOKE CONNECT/CREATE/TEMP FROM PUBLIC |
 | INF-03a | Temporal Server + UI | Version-matched server/admin-tools, schema bootstrap, idempotent default namespace registration, healthcheck, UI доступна локально |
@@ -209,6 +220,8 @@ Typed config struct на сервис; никаких scattered env::var. Раз
 | Temporal admin-tools | 1.32.3 | Совпадает с server для schema setup/migrations |
 | Temporal Rust SDK | 1.4.0 | Последний stable GA релиз на 2026-12-11; все SDK crates закреплены одной точной версией |
 | Axum | 0.8.9 | Exact workspace dependency pin |
+| Prost / prost-types / prost-build | 0.14.6 | Shared Protobuf message runtime and code generation |
+| Tonic / tonic-prost / tonic-prost-build | 0.14.10 | Backend-only gRPC runtime and code generation |
 | Tokio | 1.54.1 | Exact workspace dependency pin |
 | SQLx | 0.9.1 | Exact workspace dependency pin |
 | Serde / serde_json | 1.0.229 / 1.0.157 | Exact workspace dependency pins |

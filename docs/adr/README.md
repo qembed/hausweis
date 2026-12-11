@@ -15,5 +15,7 @@
 | [0011](./0011-frontend-dominator-frp.md) | Dominator + FRP | Принято |
 | [0012](./0012-deployment-observability-dr.md) | Deployment, observability и DR | Принято |
 | [0013](./0013-temporal-workflow-orchestration.md) | Temporal Durable Execution | Принято; инфраструктура включена |
-
+| [0014](./0014-protobuf-contract-standard.md) | Protobuf как единый внутренний контрактный стандарт | Принято |
+| [0015](./0015-protobuf-rust-runtime.md) | Rust Protobuf runtime и разделение message/gRPC crates | Принято |
+ 
 Номера ADR стабильны и не переиспользуются. Изменение принятого решения оформляется новым ADR, а не переписыванием истории.
