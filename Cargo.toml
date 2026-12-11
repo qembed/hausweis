@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = []
+members = ["services/workflow-worker"]
 
 [workspace.package]
 edition = "2024"
@@ -10,10 +10,18 @@ repository = "https://github.com/qembed/hausweis"
 
 [workspace.dependencies]
 axum = "0.8"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "migrate", "macros"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+
+# Temporal Rust SDK is GA; keep all SDK crates on the same exact release.
+temporalio-sdk = "=1.0.0"
+temporalio-client = "=1.0.0"
+temporalio-common = "=1.0.0"
+temporalio-macros = "=1.0.0"
+temporalio-workflow = "=1.0.0"
+futures = "0.3"
