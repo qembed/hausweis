@@ -2,3 +2,14 @@ use sqlx::PgPool;
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     sqlx::migrate!("./migrations").run(pool).await
 }
+
+/// Publish only the public half of the Ed25519 signing key as a JWKS document.
+pub fn jwks_document() -> Result<serde_json::Value, String> {
+    use base64::{engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD}, Engine as _};
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    let encoded = std::env::var("IDENTITY_ED25519_PKCS8_BASE64").map_err(|_| "missing Identity signing key")?;
+    let der = STANDARD.decode(encoded).map_err(|e| format!("invalid PKCS#8 base64: {e}"))?;
+    let pair = Ed25519KeyPair::from_pkcs8(&der).map_err(|_| "invalid Ed25519 PKCS#8 key")?;
+    let kid = std::env::var("IDENTITY_JWT_KID").unwrap_or_else(|_| "hausweis-dev-1".into());
+    Ok(serde_json::json!({"keys":[{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":kid,"x":URL_SAFE_NO_PAD.encode(pair.public_key().as_ref())}]}))
+}
