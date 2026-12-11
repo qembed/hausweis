@@ -4,7 +4,7 @@
 
 Создать воспроизводимую базу для независимо развёртываемых Rust-сервисов. Результат: разработчик клонирует репозиторий, одной командой поднимает локальную инфраструктуру, собирает сервисные skeletons, выполняет миграции и тесты, проверяет health/telemetry и корректно останавливает окружение.
 
-В этой фазе не реализуем бизнес endpoints Identity/Organization/ACL. Не внедряем Kubernetes, service mesh, Redis или multi-region без измеренной необходимости. Object storage добавляется, если загрузка документов входит в первый вертикальный срез.
+Organization и Access Control с первого дня остаются отдельными deployable-сервисами с собственными БД, ролями, миграциями и CI. Temporal включён в локальную инфраструктуру немедленно: PostgreSQL persistence, server, UI, Rust SDK worker foundation. Бизнес-workflow добавляется вместе с первым доменным сценарием. Kubernetes/service mesh и Redis не добавляются без измеренной необходимости; S3-compatible Object Storage вводится на этапе Document Service и первого upload vertical slice.
 
 ## 2. Начальная структура репозитория
 
@@ -13,7 +13,8 @@ hausweis/
 ├── services/
 │   ├── identity/
 │   ├── organization/
-│   └── access-control/
+│   ├── access-control/
+│   └── workflow-worker/
 ├── gateway/
 ├── frontend/
 │   ├── customer-spa/
@@ -32,6 +33,7 @@ hausweis/
 │   ├── compose/
 │   ├── postgres/
 │   ├── nats/
+│   ├── temporal/
 │   └── observability/
 ├── docs/
 └── assets/
@@ -43,12 +45,13 @@ Backend сервисы и инфраструктурные crates входят �
 
 ### PostgreSQL
 
-Один локальный кластер, но три изолированные базы и runtime roles:
-- identity_db / identity_app;
-- organization_db / organization_app;
-- access_db / access_app.
+Один локальный PostgreSQL 18.7 cluster с изолированными базами и runtime roles:
+- identity_db / identity_app + identity_migrator;
+- organization_db / organization_app + organization_migrator;
+- access_db / access_app + access_migrator;
+- temporal и temporal_visibility / temporal_app + temporal_migrator.
 
-Runtime users не superuser и не schema owner. Для миграций — отдельные controlled credentials. Сервис выполняет только собственные миграции. Инициализация должна быть повторяемой. В Git коммитится только .env.example с безопасными placeholders.
+Для каждой БД выполняется REVOKE CONNECT FROM PUBLIC; CONNECT выдаётся только runtime и migration ролям владельца. Public schema закрыта от PUBLIC; runtime role получает USAGE и DML/default sequence grants, но не CREATE/DDL. Migration role — владелец своей БД. Temporal использует отдельные базы и версионированный schema bootstrap через temporalio/admin-tools той же версии, что и server. Скрипты запускаются только на пустом volume; изменение .env не является ротацией существующих паролей.
 
 ### NATS JetStream
 
@@ -61,7 +64,7 @@ Runtime users не superuser и не schema owner. Для миграций — �
 
 ### Object storage
 
-Отложить, если upload не входит в первый сквозной сценарий. При подключении: приватный bucket, presigned upload/download, checksum, size/type validation. Bucket credentials никогда не попадают в browser.
+S3-compatible Object Storage — продуктовая зависимость Document Service, но не обязательный контейнер базового infrastructure bootstrap до появления первого upload vertical slice. При включении: приватные buckets, presigned upload/download, checksum, ограничения размера и MIME, malware scanning/quarantine, lifecycle/versioning. Bucket credentials никогда не попадают в browser.
 
 ### Observability
 
@@ -157,7 +160,9 @@ Typed config struct на сервис; никаких scattered env::var. Раз
 |---|---|---|
 | INF-01 | Pin Rust toolchain и workspace | cargo check из чистого clone |
 | INF-02 | Service template | Axum skeleton запускается и отдаёт health |
-| INF-03 | PostgreSQL Compose | Три DB и отдельные runtime roles |
+| INF-03 | PostgreSQL Compose | Пять DB (Identity, Organization, ACL, Temporal core/visibility), отдельные runtime и migrator roles, REVOKE CONNECT FROM PUBLIC |
+| INF-03a | Temporal Server + UI | Version-matched server/admin-tools, schema bootstrap, healthcheck, UI доступна локально |
+| INF-03b | Rust workflow-worker | Worker подключается к Temporal и регистрирует smoke workflow |
 | INF-04 | SQLx migrations | Каждый сервис мигрирует только свою БД |
 | INF-05 | NATS JetStream | Воспроизводимая stream/consumer config + smoke test |
 | INF-06 | Config crate | Missing/invalid config даёт fail-fast |
@@ -185,12 +190,15 @@ Typed config struct на сервис; никаких scattered env::var. Раз
 | Rust stable toolchain | 1.100.1 | Закреплена в `rust-toolchain.toml`; stable, не beta/nightly |
 | PostgreSQL | 18.7 | Последний patch поддерживаемой ветки 18 на дату проверки; выбран как консервативная общая версия для бизнес-БД и будущей Temporal persistence |
 | NATS Server | 2.15.3 | Последний опубликованный stable релиз на дату проверки |
-| Temporal Server | 1.32.3 | Зафиксирован кандидат образа self-hosted сервера; конфигурацию persistence и UI необходимо интеграционно проверить перед включением в Compose |
-| Docker Compose | Compose Specification | Не фиксируется версия Docker Desktop/Engine внутри проекта; команда проверяет совместимый Compose v2+ |
+| Temporal Server | 1.32.3 | Поддерживаемый `temporalio/server`, PostgreSQL persistence |
+| Temporal admin-tools | 1.32.3 | Совпадает с server для schema setup/migrations |
+| Temporal Rust SDK | 1.0.0 | GA; все основные SDK crates закреплены одной точной версией |
+| Temporal UI | 2.60.1 | Локальный Web UI |
+| Docker Compose | Compose Specification | Совместимый Compose v2 с поддержкой нескольких --env-file; версия окружения фиксируется в dev guide |
 
 PostgreSQL 19.0 уже выпущен и поддерживается upstream. Однако это новый major-релиз, и до подтверждения совместимости Temporal persistence и используемых миграционных инструментов не делаем его общей версией кластера. Повышение до 19 оформляется отдельным обновлением после интеграционных тестов. Для приложения это не ограничивает переход на 19 позднее.
 
-Точные образы и настройки находятся в `infrastructure/versions.env` и `infrastructure/compose/docker-compose.yml`. Не использовать плавающие теги `latest`.
+Точные образы и настройки находятся в `infrastructure/versions.env` и `infrastructure/compose/docker-compose.yml`. Не использовать плавающие теги `latest`. Для Temporal использовать `temporalio/server` и `temporalio/admin-tools`; образ `temporalio/auto-setup` deprecated и запрещён для нового стека.
 
 Rust crate dependencies в корневом `Cargo.toml` пока задают совместимые semver ranges; точный транзитивный граф должен быть зафиксирован `Cargo.lock` после первого реального build/test прохода. Не считать версии crate полностью закреплёнными до появления и проверки lockfile.
 
@@ -219,7 +227,7 @@ NATS JetStream — транспорт сообщений, а не workflow engin
 
 Temporal принят как **платформа оркестрации длительных бизнес-workflow** для процессов длительностью от часов до месяцев, которым нужны durable state, таймеры, ожидание внешних сигналов, retry policies, компенсации и наблюдаемый ход выполнения.
 
-Temporal входит в целевую инфраструктурную архитектуру hAusWeis. На первом техническом шаге поднимаем self-hosted Temporal в локальном Compose и проверяем доступность сервера и Web UI. Первый production workflow реализуем после появления конкретного доменного сценария и определения его владельца.
+Temporal входит в стартовый локальный Compose и уже имеет Rust worker foundation. Запускаются self-hosted Server, PostgreSQL persistence (отдельные temporal и temporal_visibility DB), schema bootstrap, Web UI и worker. Worker регистрирует детерминированный infrastructure smoke workflow с durable timer. Первый бизнес-workflow реализуем вместе с конкретным доменным сценарием и его владельцем.
 
 Temporal управляет последовательностью шагов, durable timers, ожиданием сигналов, retry и восстановлением исполнения. Он не заменяет доменные сервисы, их БД или NATS как общий событийный транспорт. Доменные данные и бизнес-инварианты остаются у сервисов-владельцев; в истории workflow храним только данные, необходимые для оркестрации. Activities вызывают доменные API/порты и должны быть идемпотентными. Workflow-код должен быть детерминированным.
 
@@ -234,17 +242,40 @@ Temporal управляет последовательностью шагов, d
 | Синхронные запросы | Axum REST/JSON | Принято |
 | Асинхронные события | NATS JetStream | Принято |
 | Надёжная публикация/обработка | Outbox + Inbox + idempotency | Обязательно |
-| Долгие workflow | Temporal self-hosted | Принято; первый workflow — после доменного сценария |
-| Метрики и трассировка | Prometheus + OpenTelemetry | Принято |
-| Дашборды | Grafana | Принято |
+| Долгие workflow | Temporal self-hosted + Rust SDK | Включён в Compose; worker foundation реализован |
+| Метрики и трассировка | Prometheus + OpenTelemetry | Принято; конфигурация/экспортеры вводятся по мере подключения сервисов |
+| Дашборды | Grafana | Planned; не входит в текущий Compose до появления dashboards/metrics stack |
 
 ### 10.5. Что не добавляем в первую итерацию
 
 - Kubernetes и service mesh;
-- Реализацию конкретных бизнес-workflow до появления согласованного сценария;
+- Реализацию конкретных бизнес-workflow до появления согласованного доменного сценария (инфраструктурный smoke workflow уже включён);
 - Redis без подтверждённого cache/session/rate-limit use case;
 - отдельный оркестратор для каждого сервиса;
 - распределённые транзакции и синхронные каскады вызовов между доменами.
 
 Решения пересматриваются через ADR при появлении конкретных эксплуатационных или продуктовых требований.
 
+
+
+## 12. Уточнения архитектуры и фактический состав Compose
+
+### Статусы технологий
+
+- **enabled** — реально присутствует в Compose и имеет проверяемую конфигурацию;
+- **adopted** — архитектурно принято, но ещё не обязательно развёрнуто;
+- **planned** — предусмотрено roadmap, не считается работающей частью текущей инфраструктуры.
+
+На текущем этапе enabled: PostgreSQL, NATS JetStream, Temporal Server, Temporal UI, Temporal schema bootstrap и Rust workflow-worker. Grafana и Prometheus stack остаются planned до добавления конфигурации и дашбордов. Redis не принят как обязательная зависимость. Object Storage planned для Document Service/upload vertical slice.
+
+### Authentication hot path
+
+Gateway и каждый доменный сервис локально проверяют JWT с помощью общего `auth-context` crate и JWKS cache. Identity не вызывается на каждом запросе. ACL decision cache использует `policy_version`; изменения политик публикуются как события для invalidation. Для чувствительных действий и немедленного отзыва допускается online decision. Локальные проверки resource ownership/state обязательны независимо от Gateway и ACL.
+
+### NATS / Temporal boundary
+
+NATS — транспорт доменных событий, независимых реакций и Outbox delivery. Temporal — durable orchestration для процессов с ожиданием, таймерами, координацией шагов, retry и компенсациями. Один бизнес-процесс не должен одновременно оркестрироваться NATS choreography и Temporal. Activities идемпотентны и вызывают API/ports владельцев доменных данных.
+
+### Realtime
+
+Активные WebSocket connections и эфемерные subscriptions принадлежат памяти Realtime instances. Durable offsets принадлежат JetStream consumers. В PostgreSQL остаются только долговременные уведомления, если они являются продуктовой функцией Notification Service.
