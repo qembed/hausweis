@@ -8,6 +8,8 @@ cp .env.example .env
 docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml config
 docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml up -d --build
 docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml ps
+# End-to-end Temporal smoke workflow (worker is started by Compose):
+docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml --profile tools run --rm workflow-probe
 docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml logs -f temporal temporal-ui workflow-worker
 docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml down
 ```
