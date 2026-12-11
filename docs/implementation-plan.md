@@ -4,9 +4,9 @@
 
 **Статус:** целевая архитектура и план реализации.  
 **Архитектура:** микросервисная система с доменными границами и независимым владением данными.  
-**Backend:** Rust, Tokio, Axum, PostgreSQL, WebSocket, MessagePack.  
+**Backend:** Rust, Tokio, Axum, PostgreSQL, gRPC + Protobuf.  
 **Frontend:** FrameWork Dominator.  
-**Интеграция:** HTTP API и события через NATS JetStream.  
+**Интеграция:** gRPC + Protobuf, NATS JetStream + Protobuf events, Temporal.  
 **Визуальный язык:** инженерная чертёжная доска.
 
 ---
@@ -347,38 +347,27 @@ Gateway отвечает за TLS termination, маршрутизацию, rate 
 
 ---
 
-## 8. Realtime: WebSocket и MessagePack
+## 8. Realtime: WebSocket и Protobuf
 
 Realtime Service — единый edge-сервис доставки событий подключённым клиентам. Бизнес-сервисы публикуют доменные события, Realtime преобразует разрешённые события в клиентские уведомления.
 
 ### 8.1. Протокол
 
 - WebSocket поверх TLS.
-- MessagePack для бинарных сообщений.
-- Serde для сериализации/десериализации.
-- Версионируемые envelope и типизированные payload.
+- Protobuf для binary frames; контракты `ClientFrame`/`ServerFrame` находятся в общем `proto/`.
+- `message_type` задаёт полное имя Protobuf payload-типа; envelope несёт request/message/correlation IDs и protocol version.
+- Версионируемые типизированные payload; JSON и MessagePack не используются на внутреннем wire boundary.
 - Явные heartbeat/ping/pong.
 - Ограничение размера кадра и частоты сообщений.
 - Авторизация подписки на каждый passport/resource channel.
 
-Пример envelope (структура для иллюстрации; фактическая передача бинарная):
-
-~~~json
-{
-  "protocol_version": 1,
-  "message_id": "uuid",
-  "type": "passport.stage.updated",
-  "sent_at": "2026-01-01T10:00:00Z",
-  "correlation_id": "uuid",
-  "payload": {}
-}
-~~~
+Каноническая структура envelope определена в `proto/hausweis/transport/v1/websocket.proto`. Каждая WebSocket binary frame содержит одно сериализованное Protobuf envelope; payload сериализуется отдельно согласно `message_type`.
 
 ### 8.2. Reconnect и синхронизация
 
 - Клиент хранит последний подтверждённый cursor/sequence.
 - После reconnect клиент повторно проходит аутентификацию и авторизацию подписок.
-- Realtime сообщает доступный диапазон событий или необходимость обновить snapshot через HTTP API.
+- Realtime сообщает доступный диапазон событий или необходимость обновить snapshot через gRPC API.
 - Не обещать exactly-once доставку. Применяется at-least-once с дедупликацией.
 - Presence — эфемерное состояние с TTL, не бизнес-факт и не часть паспорта.
 - Connections и subscriptions хранятся в памяти экземпляра Realtime; delivery offsets принадлежат JetStream durable consumers. PostgreSQL для эфемерного состояния не используется.
@@ -680,7 +669,7 @@ hausweis/
 
 ### Этап 11. Realtime и Notification
 - WebSocket gateway/Realtime Service.
-- MessagePack envelope и версии протокола.
+- Protobuf WebSocket envelope и версии протокола.
 - Авторизация подписок по passport scope.
 - NATS consumers и маршрутизация событий.
 - Reconnect, cursor, snapshot refresh.
