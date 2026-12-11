@@ -68,7 +68,10 @@ mod tests {
             event_id: "8a34c3ce-1f54-4b6c-8a2f-4b79d2c68c51".into(),
             event_type: "organization.created".into(),
             event_version: 1,
-            occurred_at: Some(Timestamp { seconds: 1_798_000_000, nanos: 0 }),
+            occurred_at: Some(Timestamp {
+                seconds: 1_798_000_000,
+                nanos: 0,
+            }),
             producer: "organization-service".into(),
             tenant_id: "tenant-1".into(),
             subject_type: "organization".into(),
@@ -78,7 +81,9 @@ mod tests {
             traceparent: "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01".into(),
             payload: vec![0x0a, 0x03, b'o', b'r', b'g'],
         };
-        let decoded: EventEnvelope = decode_message(&encode_message(&envelope)).expect("valid event envelope");
+
+        let decoded: EventEnvelope =
+            decode_message(&encode_message(&envelope)).expect("valid event envelope");
         assert_eq!(decoded, envelope);
     }
 
@@ -100,8 +105,12 @@ mod tests {
             protocol_version: 1,
             payload: vec![4, 5, 6],
         };
-        let decoded_client: ClientFrame = decode_message(&encode_message(&client)).expect("valid client frame");
-        let decoded_server: ServerFrame = decode_message(&encode_message(&server)).expect("valid server frame");
+
+        let decoded_client: ClientFrame =
+            decode_message(&encode_message(&client)).expect("valid client frame");
+        let decoded_server: ServerFrame =
+            decode_message(&encode_message(&server)).expect("valid server frame");
+
         assert_eq!(decoded_client, client);
         assert_eq!(decoded_server, server);
     }
