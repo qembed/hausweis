@@ -23,5 +23,6 @@
 | [0019](./0019-nginx-api-gateway.md) | NGINX как официальный API Gateway | Принято |
 | [0020](./0020-auth-context-and-jwks.md) | Общий auth-context и Ed25519 JWKS | Принято |
 | [0021](./0021-customer-owned-house-passport.md) | Клиент-человек владеет паспортом; организации — исполнители услуг | Принято |
+| [0022](./0022-house-passport-service.md) | House Passport aggregate, ownership и API | Принято |
 
 Номера ADR стабильны и не переиспользуются. Изменение принятого решения оформляется новым ADR, а не переписыванием истории.
