@@ -1,11 +1,10 @@
 use std::error::Error;
 
+use hausweis_workflow_worker::PlatformProbeWorkflow;
 use temporalio_client::{
-    Client, ClientOptions, Connection,
-    envconfig::LoadClientConfigProfileOptions,
+    Client, ClientOptions, Connection, envconfig::LoadClientConfigProfileOptions,
 };
 use temporalio_sdk::{Runtime, Worker, WorkerOptions};
-use hausweis_workflow_worker::PlatformProbeWorkflow;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
