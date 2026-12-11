@@ -567,8 +567,9 @@ hausweis/
 **Результат:** согласованный MVP scope, glossary, контекстная диаграмма и список доменных событий.
 
 ### Этап 1. Infrastructure Foundation
-- Создать workspace и шаблон независимого Rust-сервиса; обеспечить отдельные binaries/images для Identity, Organization, Access Control и Workflow Worker.
-- Сохранить Organization и Access Control независимыми deployable-сервисами с собственными БД, runtime/migrator ролями, миграциями и CI.
+- Создать workspace и шаблон независимого Rust-сервиса.
+- Создать отдельные deployable skeletons/binaries/images для Identity, Organization и Access Control; каждый со своей БД, runtime/migrator ролями, миграциями, health endpoints и CI. Не объединять Organization и Access Control.
+- Сохранить отдельный Temporal Workflow Worker; Temporal Server, schema bootstrap и UI уже входят в локальный Compose.
 - Настроить Docker Compose: бизнес PostgreSQL 18.7, отдельный Temporal PostgreSQL 16.16, NATS JetStream, Temporal Server + schema bootstrap + UI + Rust workflow-worker.
 - Redis не включать без подтверждённого cache/session/rate-limit use case; ACL cache начинается локально в процессах.
 - S3-compatible Object Storage подключить в этапе Document Service/первого upload vertical slice, а не как неиспользуемую обязательную зависимость.
