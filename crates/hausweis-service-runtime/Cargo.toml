@@ -1,0 +1,15 @@
+[package]
+name = "hausweis-service-runtime"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+axum.workspace = true
+hausweis-rpc = { path = "../hausweis-rpc" }
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tonic.workspace = true
+tracing.workspace = true
