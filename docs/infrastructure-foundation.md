@@ -161,6 +161,7 @@ Typed config struct на сервис; никаких scattered env::var. Раз
 |---|---|---|
 | INF-01 | Pin Rust toolchain и workspace | cargo check из чистого clone |
 | INF-02 | Service template | Axum skeleton запускается и отдаёт health |
+| INF-02a | MVP service deployables | Identity, Organization и Access Control имеют отдельные binaries/images, конфигурацию, DB roles, migrations, health endpoints и CI jobs; Organization и ACL не объединяются |
 | INF-03 | PostgreSQL Compose | Три business DB на PostgreSQL 18.7, отдельный Temporal PostgreSQL 16.16 cluster с двумя DB; scoped runtime/migrator roles, REVOKE CONNECT/CREATE/TEMP FROM PUBLIC |
 | INF-03a | Temporal Server + UI | Version-matched server/admin-tools, schema bootstrap, idempotent default namespace registration, healthcheck, UI доступна локально |
 | INF-03b | Rust workflow-worker | Worker подключается к Temporal и регистрирует smoke workflow |
@@ -177,14 +178,15 @@ Typed config struct на сервис; никаких scattered env::var. Раз
 ## 9. Порядок выполнения
 
 1. Проверить и закрепить фактический Rust toolchain/target.
-2. Создать workspace и минимальный service skeleton, убедиться что он собирается.
-3. Добавить PostgreSQL Compose, DBs и роли.
-4. Подключить SQLx migrations и migration smoke test.
-5. Добавить NATS JetStream и publish/consume integration test.
-6. Добавить typed config и graceful shutdown.
-7. Добавить structured logs, tracing, health и metrics.
-8. Добавить CI и local developer guide.
-9. После этого переходить к бизнес-логике Identity Service.
+2. Создать workspace и минимальный service template, убедиться что он собирается.
+3. Создать отдельные deployable skeletons Identity, Organization и Access Control; проверить независимые сборки/images и отсутствие общей доменной модели.
+4. Добавить PostgreSQL Compose, DBs и роли.
+5. Подключить SQLx migrations и migration smoke test отдельно для каждого сервиса.
+6. Добавить NATS JetStream и publish/consume integration test.
+7. Добавить typed config и graceful shutdown.
+8. Добавить structured logs, tracing, health и metrics.
+9. Добавить CI и local developer guide.
+10. После этого переходить к бизнес-логике Identity Service.
 
 ## 11. Зафиксированные версии (проверка на 2026-12-11)
 
@@ -210,7 +212,7 @@ PostgreSQL 19.0 уже выпущен и поддерживается upstream. 
 
 Точные образы и настройки находятся в `infrastructure/versions.env` и `infrastructure/compose/docker-compose.yml`. Не использовать плавающие теги `latest`. Для Temporal использовать `temporalio/server` и `temporalio/admin-tools`; образ `temporalio/auto-setup` deprecated и запрещён для нового стека.
 
-Rust crate dependencies в корневом `Cargo.toml` пока задают совместимые semver ranges; точный транзитивный граф должен быть зафиксирован `Cargo.lock` после первого реального build/test прохода. Не считать версии crate полностью закреплёнными до появления и проверки lockfile.
+Rust crate dependencies в корневом `Cargo.toml` закреплены точными версиями (`=...`), а `Cargo.lock` уже закоммичен. CI и локальные сборки должны использовать `--locked`; обновление dependency graph выполняется отдельным осознанным изменением с проверкой `cargo test --workspace` и сборки worker.
 
 ## 10. Оркестрация и взаимодействие сервисов — зафиксированное решение
 
