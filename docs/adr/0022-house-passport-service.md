@@ -33,7 +33,7 @@ HousePassportService:
 
 ## Безопасность
 
-- Auth middleware обязан передавать verified actor identity до ConnectRPC handler; одного факта проверки подписи JWT без передачи sub в handler недостаточно.
+- Общий runtime уже проверяет JWT и помещает VerifiedActorContext в Axum request extensions; ConnectRPC переносит request extensions в RequestContext. Handler получает subject через ctx.extensions().get::<VerifiedActorContext>() и обязан отклонять запрос без этого контекста.
 - Никогда не принимать owner ID из тела запроса.
 - Возвращать одинаковый not-found результат для отсутствующего паспорта и паспорта, к которому нет доступа, чтобы не раскрывать существование чужих паспортов.
 - Проверять owner/delegated permissions на каждом read/write; проверка только в UI или на NGINX запрещена.
@@ -46,4 +46,4 @@ HousePassportService:
 - House Passport не зависит от Organization Service и не требует создания организации.
 - Access Control остаётся отдельным источником delegated permissions.
 - Следующие вертикальные срезы: заполнение паспорта участком и проектом; затем поиск исполнителей, Offers и явное делегирование доступа.
-- Перед реализацией handler необходимо закрыть передачу verified actor из Axum auth middleware в ConnectRPC RequestContext; небезопасный обход через actor_user_id в protobuf запрещён.
+- Реализация handler должна использовать уже существующий VerifiedActorContext из ctx.extensions(); owner/actor IDs в protobuf request запрещены.
