@@ -575,15 +575,22 @@ hausweis/
 **Результат:** сервис-шаблон запускается и тестируется независимо; инфраструктура поднимается одной командой.
 
 ### Этап 2. Identity Service
-- Регистрация, подтверждение email, вход и выход.
-- Пароли с Argon2id.
-- Сессии, refresh rotation, отзыв сессий.
-- Восстановление доступа.
-- MFA для привилегированных аккаунтов — минимум заложить архитектурно.
-- События регистрации/блокировки пользователя.
-- Интеграционные тесты и security tests.
+**Реализовано в первом вертикальном срезе:**
+- ConnectRPC handlers: Register, VerifyEmail, Login, RefreshSession, Logout, RequestPasswordReset, ResetPassword.
+- Argon2id password hashing/verification on Tokio blocking pool.
+- Ed25519 JWT access tokens (15 minutes), published JWKS, issuer/audience/key ID/session ID.
+- Opaque 256-bit refresh tokens, SHA-256 digests at rest, 30-day lifetime, transactional rotation and replay-triggered revocation of all user sessions.
+- Single-use email-verification tokens (24 hours) and password-reset tokens (30 minutes), hashes stored in dedicated tables.
+- Password reset revokes refresh sessions; registration/verification/reset notifications are written as Buffa Protobuf payloads to the transactional outbox.
+- Targeted Identity Rust and isolated PostgreSQL + Identity Compose checks, including a binary Protobuf ConnectRPC lifecycle smoke test.
 
-**Результат:** пользователь может безопасно создать аккаунт и войти в систему.
+**Остаётся до production-ready Identity:**
+- Notification/JetStream outbox publisher and actual email delivery provider. Until then verification/reset messages are queued, not sent.
+- MFA, login/reset rate limiting and account lockout policy.
+- Automated JWKS key rotation and online JWKS refresh for consuming services.
+- Security review, load tests and operational token/outbox retention jobs.
+
+**Результат первого среза:** Identity state machine and token/session lifecycle are implemented; end-user email delivery and the remaining production security controls are explicit follow-up work.
 
 ### Этап 3. Organization Service
 - Создание компании или профиля ИП.
