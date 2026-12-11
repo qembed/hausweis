@@ -60,6 +60,8 @@ flowchart TB
   CON[Construction Service]
   DOC[Document Service]
   RT[Realtime Service<br/>WebSocket + MessagePack]
+  TW[Temporal Workflow Worker<br/>Rust SDK]
+  TS[Temporal Server]
   NOT[Notification Service]
   AUD[Audit Service]
   N[(NATS JetStream)]
@@ -89,8 +91,10 @@ flowchart TB
   PROJ --- DB
   CON --- DB
   DOC --- DB
-  RT --- DB
   NOT --- DB
+  TW --> TS
+  TW <--> N
+  TS --- TDB[(Temporal PostgreSQL DBs)]
   AUD --- DB
   I <--> N
   ORG <--> N
@@ -110,7 +114,7 @@ flowchart TB
   HP -. telemetry .-> OTEL
 ~~~
 
-Схема — целевая карта. MVP deployment set: Identity, Organization, Access Control, Gateway, PostgreSQL, NATS, telemetry. House Passport добавляется следующим продуктовым сервисом. Остальные домены вводятся по мере появления сквозных сценариев.
+Схема — целевая карта. MVP deployment set: Identity, Organization, Access Control, Gateway, PostgreSQL, NATS, Temporal Server, Temporal Workflow Worker и telemetry. Organization и Access Control остаются отдельными deployable-сервисами с собственными БД. Temporal persistence (temporal и temporal_visibility) изолирована от бизнес-БД. House Passport добавляется следующим продуктовым сервисом. Остальные домены вводятся по мере появления сквозных сценариев.
 
 ## 4. MVP deployables и ответственность
 
@@ -189,18 +193,28 @@ sequenceDiagram
   actor Admin as Администратор организации
   actor Employee as Сотрудник
   participant ORG as Organization
+  participant N as NATS JetStream
+  participant TW as Temporal Worker
+  participant T as Temporal Server
   participant ACL as Access Control
-  participant N as NATS
   Admin->>ORG: Создать приглашение
-  ORG->>ORG: Pending invitation
+  ORG->>ORG: Pending invitation + Outbox
+  ORG->>N: organization.invitation.created.v1
+  N-->>TW: Event delivered
+  TW->>T: Start InvitationWorkflow (stable workflow_id)
+  T-->>TW: Workflow accepted
   ORG-->>Employee: Email / invite link
   Employee->>ORG: Принять приглашение
-  ORG->>ORG: Activate membership
-  ORG->>N: organization.membership.activated.v1
-  N-->>ACL: Membership activated
-  Admin->>ACL: Назначить роль в пределах делегирования
-  ACL->>ACL: Проверить delegation ceiling
-  ACL-->>Admin: Role binding created
+  ORG->>N: organization.invitation.accepted.v1 via Outbox
+  N-->>TW: Event delivered
+  TW->>T: Signal InvitationWorkflow
+  T->>TW: Schedule next Activity
+  TW->>ORG: Validate membership / employee assignment
+  TW->>ACL: Create scoped role binding (idempotency key)
+  ACL->>ACL: Validate delegation ceiling
+  ACL-->>TW: Role binding result
+  TW->>ORG: Mark invitation workflow completed
+  ORG-->>Admin: Result / status
 ~~~
 
 ### Авторизация запроса
@@ -209,14 +223,17 @@ sequenceDiagram
   actor User
   participant GW as Gateway
   participant S as Domain service
-  participant ID as Identity
+  participant JWKS as Cached JWKS / auth-context
   participant ACL as Access Control
-  User->>GW: Request + access credential
+  User->>GW: Request + access JWT
+  GW->>GW: Verify signature, iss, aud, exp
   GW->>S: Forward + trace context
-  S->>ID: Validate token/session
-  S->>ACL: Can actor perform action on resource?
-  ACL-->>S: Decision + policy version
-  S->>S: Validate resource state and execute
+  S->>JWKS: Verify JWT locally (cached public keys)
+  JWKS-->>S: Verified actor + coarse scoped claims
+  S->>S: Check local resource ownership/state
+  S->>ACL: Decision API only on cache miss / sensitive action
+  ACL-->>S: Decision + policy_version
+  S->>S: Cache decision by policy_version; execute
   S-->>User: Result
 ~~~
 
@@ -238,10 +255,10 @@ sequenceDiagram
   "event_version": 1,
   "occurred_at": "2026-12-11T00:00:00Z",
   "producer": "organization-service",
-  "correlation_id": "uuid",
-  "causation_id": "uuid",
   "tenant_id": "uuid-or-null",
-  "subject_id": "uuid-or-null",
+  "subject": { "type": "organization", "id": "uuid" },
+  "correlation_id": "uuid",
+  "causation_id": "uuid-or-null",
   "payload": {}
 }
 ~~~
@@ -254,11 +271,13 @@ sequenceDiagram
 - Нет cross-database foreign keys и прямого чтения чужих таблиц.
 - Межсервисные ссылки — opaque IDs, проверяемые через API/events.
 - Read models строятся из событий и могут быть пересозданы; они не являются владельцами исходных данных.
-- Для многошаговых процессов используется Saga с наблюдаемым состоянием и компенсирующими действиями.
+- Для длительных многошаговых процессов с таймерами, ожиданием человека, retry и компенсациями используется Temporal Workflow. NATS остаётся транспортом событий и независимых реакций; один бизнес-процесс не должен одновременно оркестрироваться Temporal и NATS choreography.
+- Temporal хранит execution history и orchestration state; доменные сущности и бизнес-инварианты остаются в БД сервисов-владельцев. Temporal persistence использует отдельные БД temporal и temporal_visibility.
+- Realtime не хранит connections, subscriptions или delivery offsets в PostgreSQL: активные соединения и эфемерные подписки — в памяти процесса, durable offsets — в JetStream. Долговременные пользовательские уведомления принадлежат Notification Service.
 
 ## 9. Security baseline
 
-TLS на ingress; service identity внутри сети; Argon2id; короткоживущие access credentials; refresh rotation и reuse detection; MFA для platform admin и настоятельно рекомендуется для organization admin; rate limits на login/reset/invitation; CORS allowlist; CSRF защита при cookie auth; проверка actor/scope/resource в каждом сервисе; авторизация каждой WebSocket subscription; отсутствие секретов в логах; аудит privilege grants, moderation и membership changes.
+TLS на ingress; service identity внутри сети; Argon2id; короткоживущие access JWT; refresh rotation и reuse detection; MFA для platform admin и настоятельно рекомендуется для organization admin; rate limits на login/reset/invitation; CORS allowlist; CSRF защита при cookie auth. Gateway и каждый доменный сервис локально проверяют JWT через общий auth-context crate и кэш JWKS; Identity не находится на hot path каждого запроса. ACL предоставляет версионируемые decisions: сервисы кэшируют решения по policy_version, но для чувствительных операций выполняют актуальную проверку. Каждый сервис независимо проверяет actor/scope/resource и состояние своего ресурса. Авторизуется каждая WebSocket subscription; секреты не попадают в логи; privilege grants, moderation и membership changes аудируются.
 
 ## 10. Observability
 
