@@ -15,8 +15,7 @@ psql --username "$POSTGRES_USER" --dbname postgres \
   --set=organization_password="$ORGANIZATION_DB_PASSWORD" \
   --set=organization_migrator_password="$ORGANIZATION_MIGRATOR_PASSWORD" \
   --set=access_password="$ACCESS_DB_PASSWORD" \
-  --set=access_migrator_password="$ACCESS_MIGRATOR_PASSWORD" \
- <<'SQL'
+  --set=access_migrator_password="$ACCESS_MIGRATOR_PASSWORD" <<'SQL'
 CREATE ROLE identity_app LOGIN PASSWORD :'identity_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
 CREATE ROLE identity_migrator LOGIN PASSWORD :'identity_migrator_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
 CREATE ROLE organization_app LOGIN PASSWORD :'organization_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
