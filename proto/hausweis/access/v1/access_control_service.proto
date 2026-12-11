@@ -1,0 +1,17 @@
+syntax = "proto3";
+package hausweis.access.v1;
+service AccessControlService {
+  rpc CheckAccess(CheckAccessRequest) returns (CheckAccessResponse);
+  rpc GrantRole(GrantRoleRequest) returns (GrantRoleResponse);
+  rpc RevokeRole(RevokeRoleRequest) returns (RevokeRoleResponse);
+  rpc ListPermissions(ListPermissionsRequest) returns (ListPermissionsResponse);
+}
+enum ScopeType { SCOPE_TYPE_UNSPECIFIED = 0; SCOPE_TYPE_PLATFORM = 1; SCOPE_TYPE_ORGANIZATION = 2; SCOPE_TYPE_PASSPORT = 3; SCOPE_TYPE_TASK = 4; }
+message CheckAccessRequest { string actor_user_id = 1; string action = 2; string resource_type = 3; string resource_id = 4; ScopeType scope_type = 5; string scope_id = 6; }
+message CheckAccessResponse { bool allowed = 1; uint64 policy_version = 2; string reason_code = 3; }
+message GrantRoleRequest { string actor_user_id = 1; string subject_user_id = 2; string role_key = 3; ScopeType scope_type = 4; string scope_id = 5; }
+message GrantRoleResponse { string binding_id = 1; uint64 policy_version = 2; }
+message RevokeRoleRequest { string actor_user_id = 1; string binding_id = 2; string reason = 3; }
+message RevokeRoleResponse { bool revoked = 1; uint64 policy_version = 2; }
+message ListPermissionsRequest { string role_key = 1; }
+message ListPermissionsResponse { repeated string permission_keys = 1; }
