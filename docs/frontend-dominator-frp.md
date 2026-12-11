@@ -108,7 +108,16 @@ src/
 
 У каждого SPA собственные app state и route tree. Можно разделять design tokens, low-level widgets и generated API/event contracts, но не единый глобальный Mutable state между customer, contractor и admin.
 
-## 8. Testing и Definition of Done
+## 8. Сетевой API и Protobuf
+
+- Browser ↔ Gateway/Realtime использует WebSocket binary frames; текстовые JSON frames и MessagePack не применяются.
+- Все прикладные frames сериализуются из общих `.proto` контрактов; `ClientFrame`/`ServerFrame` содержат message/request/correlation IDs, message type, protocol version и bytes payload.
+- WASM-клиент использует сгенерированные Protobuf-типы из общего каталога `proto/`; wire-модели не дублируются вручную в SPA.
+- WebSocket transport не является gRPC-Web: он сохраняет двунаправленное постоянное соединение, multiplexing и server push.
+- API driver владеет соединением и lifecycle; определяются handshake/auth, heartbeat, reconnect/resume, in-flight request cancellation, payload limits и backpressure.
+- JSON допускается только для внешних интеграций, но не как внутренний wire format.
+
+## 9. Testing и Definition of Done
 
 - Native unit tests покрывают все ветви pure route, validation, access и transition functions.
 - Обязательные route parse/serialize round-trip tests.
@@ -117,11 +126,11 @@ src/
 - WASM compile checks выполняются на закреплённом toolchain.
 - Перед завершением feature: нет mirrored derived state; нет mutations в signal combinators; нет imperative DOM; child_signal inputs deduped; у каждой future есть owner; route decisions pure; enum matches exhaustive; fmt/test/wasm check/clippy проходят.
 
-## 9. Визуальная система
+## 10. Визуальная система
 
 Чертёжная доска hAusWeis: еле заметная сетка, тонкие графитовые линии, пунктирные направляющие, инженерный зелёный и солнечный янтарный, небольшие поясняющие SVG-сцены. Визуальный слой не нарушает FRP: все состояния представляются через bindings. Контраст текста WCAG AA, keyboard navigation, visible focus, reduced motion.
 
-## 10. Порядок реализации feature
+## 11. Порядок реализации feature
 
 1. Определить facts, derived values, decisions, effects и routes.
 2. Добавить newtypes/enums.
