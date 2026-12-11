@@ -1,7 +1,7 @@
 use std::{env, error::Error, net::SocketAddr};
 
-use hausweis_service_template::{router, RuntimeServiceImpl};
 use hausweis_rpc::hausweis::infrastructure::v1::runtime_service_server::RuntimeServiceServer;
+use hausweis_service_template::{RuntimeServiceImpl, router};
 use tokio::net::TcpListener;
 use tonic::transport::Server;
 
