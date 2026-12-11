@@ -1,0 +1,10 @@
+# Keep local secrets, build output and Git metadata out of Docker build contexts.
+.git
+.github
+.env
+.env.*
+!.env.example
+target
+**/target
+**/.DS_Store
+**/*.log
