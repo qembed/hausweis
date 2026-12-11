@@ -22,7 +22,7 @@ Endpoints bound to localhost:
 - Temporal gRPC: `127.0.0.1:7233`
 - Temporal UI: `http://127.0.0.1:8080`
 
-Business PostgreSQL 18.7 initializes isolated databases for Identity, Organization and Access Control. Temporal runs on a separate PostgreSQL 16.16 cluster because that major is included in Temporal's published tested-version matrix; its core and visibility databases are initialized independently. Runtime roles have DML permissions only; migration roles own their databases. Temporal core and visibility schemas are installed by a version-matched `temporalio/admin-tools` one-shot container. Local Temporal uses `NUM_HISTORY_SHARDS=4` for development only; production shard count must be sized before the first start because it cannot be changed in place.
+Business PostgreSQL 18.7 initializes isolated databases for Identity, Organization and Access Control. Temporal runs on a separate PostgreSQL 16.16 cluster because that major is included in Temporal's published tested-version matrix; its core and visibility databases are initialized independently. Runtime roles have DML permissions only; migration roles own their databases. Temporal core and visibility schemas are installed by a version-matched `temporalio/admin-tools` one-shot container. A second idempotent one-shot container registers the `default` namespace (7-day local history retention) before the worker starts. Local Temporal uses `NUM_HISTORY_SHARDS=4` for development only; production shard count must be sized before the first start because it cannot be changed in place.
 
 **Destructive reset:** initialization scripts run only for an empty volume. To recreate local databases and JetStream state from scratch:
 
