@@ -111,7 +111,8 @@ pub async fn run_with_routes(
     let address: SocketAddr = http_addr.parse()?;
     let listener = TcpListener::bind(address).await?;
 
-    let extra_routes: AxumRouter<HttpState> = extra_routes.with_state(());\n    let connect_router = ConnectRouter::new()
+    let extra_routes: AxumRouter<HttpState> = extra_routes.with_state(());
+    let connect_router = ConnectRouter::new()
         .add_service(Arc::new(RuntimeServiceImpl { service_name, pool: pool.clone() }));
     let app = AxumRouter::new()
         .route("/healthz", get(healthz))
