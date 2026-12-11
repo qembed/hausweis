@@ -194,7 +194,7 @@ impl IdentityServiceImpl {
         Ok(Response::ok(RegisterResponse {
             user_id: user_id.to_string(),
             account_status: AccountStatus::ACCOUNT_STATUS_PENDING_VERIFICATION.into(),
-            created_at: Some(Timestamp::from_unix_secs(created_at as i64)),
+            created_at: Some(Timestamp::from_unix_secs(created_at as i64)).into(),
             ..Default::default()
         }))
     }
@@ -225,7 +225,7 @@ impl IdentityServiceImpl {
             .execute(&self.pool).await.map_err(|e| internal_db_error(e, "login create session"))?;
         Ok(Response::ok(LoginResponse {
             user_id: user_id.to_string(), access_token, refresh_token,
-            access_token_expires_at: Some(access_token_expires_at), ..Default::default()
+            access_token_expires_at: Some(access_token_expires_at).into(), ..Default::default()
         }))
     }
 
