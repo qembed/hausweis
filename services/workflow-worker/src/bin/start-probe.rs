@@ -2,7 +2,7 @@ use std::error::Error;
 
 use hausweis_workflow_worker::PlatformProbeWorkflow;
 use temporalio_client::{
-    Client, ClientOptions, Connection, GetWorkflowResultOptions, WorkflowOptions,
+    Client, ClientOptions, Connection, WorkflowGetResultOptions, WorkflowStartOptions,
     envconfig::LoadClientConfigProfileOptions,
 };
 use uuid::Uuid;
@@ -23,12 +23,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .start_workflow(
             PlatformProbeWorkflow::run,
             message,
-            WorkflowOptions::new("hausweis-platform-workflows", workflow_id).build(),
+            WorkflowStartOptions::new("hausweis-platform-workflows", workflow_id).build(),
         )
         .await?;
 
     let result = handle
-        .get_result(GetWorkflowResultOptions::default())
+        .get_result(WorkflowGetResultOptions::default())
         .await?;
     println!("{result}");
     Ok(())
