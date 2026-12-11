@@ -49,6 +49,8 @@ services:
         condition: service_healthy
     secrets:
       - identity_ed25519_pkcs8
+    tmpfs:
+      - /run/hausweis:rw,noexec,nosuid,nodev,mode=0700,uid=10001,gid=10001
     environment:
       DATABASE_URL: postgres://identity_app:${IDENTITY_DB_PASSWORD}@postgres:5432/identity_db
       MIGRATOR_DATABASE_URL: postgres://identity_migrator:${IDENTITY_MIGRATOR_PASSWORD}@postgres:5432/identity_db
