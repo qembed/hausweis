@@ -47,11 +47,13 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    secrets:
+      - identity_ed25519_pkcs8
     environment:
       DATABASE_URL: postgres://identity_app:${IDENTITY_DB_PASSWORD}@postgres:5432/identity_db
       MIGRATOR_DATABASE_URL: postgres://identity_migrator:${IDENTITY_MIGRATOR_PASSWORD}@postgres:5432/identity_db
       HTTP_ADDR: 0.0.0.0:8080
-      IDENTITY_ED25519_PKCS8_BASE64: ${IDENTITY_ED25519_PKCS8_BASE64:?Set IDENTITY_ED25519_PKCS8_BASE64 in .env}
+      IDENTITY_ED25519_PKCS8_PATH: /run/secrets/identity_ed25519_pkcs8
       IDENTITY_JWT_KID: ${IDENTITY_JWT_KID:-hausweis-dev-1}
       RUST_LOG: info
 
@@ -248,6 +250,10 @@ services:
       TEMPORAL_NAMESPACE: default
     entrypoint: ["/usr/local/bin/hausweis-workflow-probe"]
     command: ["compose-smoke"]
+
+secrets:
+  identity_ed25519_pkcs8:
+    file: ${IDENTITY_ED25519_PKCS8_FILE:?Set IDENTITY_ED25519_PKCS8_FILE in .env}
 
 volumes:
   postgres_data:
