@@ -5,6 +5,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let protos = [
         "../../proto/hausweis/infrastructure/v1/runtime_service.proto",
         "../../proto/hausweis/identity/v1/identity_service.proto",
+        "../../proto/hausweis/organization/v1/organization_service.proto",
+        "../../proto/hausweis/access/v1/access_control_service.proto",
     ];
 
     for proto in protos {
@@ -21,6 +23,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         .extern_path(
             ".hausweis.identity.v1",
             "::hausweis_proto::hausweis::identity::v1",
+        )
+        .extern_path(
+            ".hausweis.organization.v1",
+            "::hausweis_proto::hausweis::organization::v1",
+        )
+        .extern_path(
+            ".hausweis.access.v1",
+            "::hausweis_proto::hausweis::access::v1",
         )
         .compile_protos(&protos, &[proto_root])?;
 

@@ -6,24 +6,31 @@
 pub use prost;
 
 pub mod hausweis {
+    pub mod access {
+        pub mod v1 {
+            include!(concat!(env!("OUT_DIR"), "/hausweis.access.v1.rs"));
+        }
+    }
     pub mod events {
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/hausweis.events.v1.rs"));
         }
     }
-
     pub mod identity {
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/hausweis.identity.v1.rs"));
         }
     }
-
     pub mod infrastructure {
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/hausweis.infrastructure.v1.rs"));
         }
     }
-
+    pub mod organization {
+        pub mod v1 {
+            include!(concat!(env!("OUT_DIR"), "/hausweis.organization.v1.rs"));
+        }
+    }
     pub mod transport {
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/hausweis.transport.v1.rs"));
@@ -75,9 +82,8 @@ mod tests {
             payload: vec![0x0a, 0x03, b'o', b'r', b'g'],
         };
 
-        let bytes = encode_message(&envelope);
-        let decoded: EventEnvelope = decode_message(&bytes).expect("valid event envelope");
-
+        let decoded: EventEnvelope =
+            decode_message(&encode_message(&envelope)).expect("valid event envelope");
         assert_eq!(decoded, envelope);
     }
 

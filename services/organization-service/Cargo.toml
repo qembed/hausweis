@@ -1,0 +1,12 @@
+[package]
+name = "hausweis-organization-service"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+[dependencies]
+hausweis-service-runtime = { path = "../../crates/hausweis-service-runtime" }
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
