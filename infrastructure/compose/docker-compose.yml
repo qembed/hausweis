@@ -25,6 +25,61 @@ services:
       retries: 20
       start_period: 10s
 
+
+  identity-service:
+    image: hausweis/identity-service:local
+    build:
+      context: ../..
+      dockerfile: services/identity-service/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://identity_app:${IDENTITY_DB_PASSWORD}@postgres:5432/identity_db
+      HTTP_ADDR: 0.0.0.0:8080
+      GRPC_ADDR: 0.0.0.0:9090
+      RUST_LOG: info
+    ports:
+      - "127.0.0.1:8081:8080"
+      - "127.0.0.1:9091:9090"
+
+  organization-service:
+    image: hausweis/organization-service:local
+    build:
+      context: ../..
+      dockerfile: services/organization-service/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://organization_app:${ORGANIZATION_DB_PASSWORD}@postgres:5432/organization_db
+      HTTP_ADDR: 0.0.0.0:8080
+      GRPC_ADDR: 0.0.0.0:9090
+      RUST_LOG: info
+    ports:
+      - "127.0.0.1:8082:8080"
+      - "127.0.0.1:9092:9090"
+
+  access-control-service:
+    image: hausweis/access-control-service:local
+    build:
+      context: ../..
+      dockerfile: services/access-control-service/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://access_app:${ACCESS_DB_PASSWORD}@postgres:5432/access_db
+      HTTP_ADDR: 0.0.0.0:8080
+      GRPC_ADDR: 0.0.0.0:9090
+      RUST_LOG: info
+    ports:
+      - "127.0.0.1:8083:8080"
+      - "127.0.0.1:9093:9090"
+
   nats:
     image: ${NATS_IMAGE:-nats:2.15.3-alpine}
     restart: unless-stopped
