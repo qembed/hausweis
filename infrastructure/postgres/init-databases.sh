@@ -35,16 +35,16 @@ CREATE DATABASE access_db OWNER access_migrator;
 CREATE DATABASE temporal OWNER temporal_migrator;
 CREATE DATABASE temporal_visibility OWNER temporal_migrator;
 
-REVOKE CONNECT ON DATABASE identity_db FROM PUBLIC;
-REVOKE CONNECT ON DATABASE organization_db FROM PUBLIC;
-REVOKE CONNECT ON DATABASE access_db FROM PUBLIC;
-REVOKE CONNECT ON DATABASE temporal FROM PUBLIC;
-REVOKE CONNECT ON DATABASE temporal_visibility FROM PUBLIC;
-GRANT CONNECT ON DATABASE identity_db TO identity_app, identity_migrator;
-GRANT CONNECT ON DATABASE organization_db TO organization_app, organization_migrator;
-GRANT CONNECT ON DATABASE access_db TO access_app, access_migrator;
-GRANT CONNECT ON DATABASE temporal TO temporal_app, temporal_migrator;
-GRANT CONNECT ON DATABASE temporal_visibility TO temporal_app, temporal_migrator;
+REVOKE CONNECT, CREATE, TEMPORARY ON DATABASE identity_db FROM PUBLIC;
+REVOKE CONNECT, CREATE, TEMPORARY ON DATABASE organization_db FROM PUBLIC;
+REVOKE CONNECT, CREATE, TEMPORARY ON DATABASE access_db FROM PUBLIC;
+REVOKE CONNECT, CREATE, TEMPORARY ON DATABASE temporal FROM PUBLIC;
+REVOKE CONNECT, CREATE, TEMPORARY ON DATABASE temporal_visibility FROM PUBLIC;
+GRANT CONNECT, TEMPORARY ON DATABASE identity_db TO identity_app, identity_migrator;
+GRANT CONNECT, TEMPORARY ON DATABASE organization_db TO organization_app, organization_migrator;
+GRANT CONNECT, TEMPORARY ON DATABASE access_db TO access_app, access_migrator;
+GRANT CONNECT, TEMPORARY ON DATABASE temporal TO temporal_app, temporal_migrator;
+GRANT CONNECT, TEMPORARY ON DATABASE temporal_visibility TO temporal_app, temporal_migrator;
 SQL
 
 psql --username "$POSTGRES_USER" --dbname identity_db <<'SQL'
