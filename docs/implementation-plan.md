@@ -65,7 +65,7 @@ hAusWeis — не просто CRM для строительных компан�
 | Cache / ephemeral state | Redis — по необходимости |
 | Object storage | S3-compatible storage |
 | API Gateway | Готовое решение, не самописный бизнес-сервис |
-| Observability | OpenTelemetry, Prometheus, Grafana |
+| Observability | OpenTelemetry, Prometheus; Grafana — planned dashboard layer |
 | Logs | Structured JSON logs |
 | Local development | Docker Compose |
 | Production | Контейнерная платформа; Kubernetes по операционной необходимости |
@@ -331,7 +331,7 @@ Gateway отвечает за TLS termination, маршрутизацию, rate 
 - MFA для глобальных администраторов и по возможности администраторов организаций;
 - журнал активных сессий и возможность завершить сессию.
 
-Окончательная схема токенов и cookies фиксируется отдельным ADR после threat modeling. Не хранить секреты в frontend storage без оценки рисков.
+Базовая модель access JWT, JWKS и локальной проверки закреплена в ADR-0002. Детали browser cookie/CSRF, refresh rotation и threat model должны быть покрыты тестами и уточняться отдельными implementation decisions без возврата Identity на hot path. Не хранить секреты в frontend storage без оценки рисков.
 
 ### 7.3. Tenant и resource isolation
 
@@ -826,7 +826,7 @@ hausweis/
 | Риск | Мера |
 |---|---|
 | Слишком много сервисов до появления реальных сценариев | Стартовать с инфраструктуры и одного вертикального среза; границы фиксировать ADR |
-| Распределённые транзакции и потеря событий | Outbox/Inbox, идемпотентность, Saga |
+| Распределённые транзакции и потеря событий | Outbox/Inbox, идемпотентность; Temporal для длительных orchestration, NATS для событий и независимых реакций |
 | Ошибки tenant isolation | Resource-based authorization, тесты IDOR, проверка в каждом сервисе |
 | Неуправляемое делегирование прав | Scopes, permission catalog, запрет повышения привилегий |
 | Потеря истории проектных решений | Версии, audit events, append-only записи |
@@ -842,13 +842,14 @@ hausweis/
 1. Согласовать MVP и первую юрисдикцию.
 2. Утвердить доменный glossary: паспорт, участок, проект, этап, исполнитель, назначение, проверка, приёмка.
 3. Нарисовать C4 Context и Container diagrams.
-4. Зафиксировать ADR-001—006.
-5. Создать Rust workspace и шаблон сервиса.
-6. Поднять PostgreSQL и NATS JetStream локально.
-7. Реализовать Identity Service.
-8. Реализовать Organization Service и первый поток приглашения.
-9. Реализовать Access Control и тесты изоляции.
-10. Сделать первый вертикальный сценарий House Passport.
+4. Зафиксировать ADR-0001—0013 и проверить ссылки в реестре.
+5. Создать Rust workspace, Temporal workflow-worker и шаблоны независимых сервисов.
+6. Поднять PostgreSQL 18.7 для бизнес-БД, PostgreSQL 16.16 для Temporal, NATS JetStream и Temporal Server локально.
+7. Добавить contract schema и contract tests для event envelope.
+8. Реализовать Identity Service.
+9. Реализовать Organization Service и первый поток приглашения с Temporal orchestration.
+10. Реализовать Access Control как отдельный deployable и тесты изоляции.
+11. Сделать первый вертикальный сценарий House Passport.
 
 ## 19. Критерии успешного MVP
 
