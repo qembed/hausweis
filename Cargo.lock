@@ -911,6 +911,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "hausweis-access-control-service"
+version = "0.1.0"
+dependencies = [
+ "hausweis-service-runtime",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "hausweis-identity-service"
+version = "0.1.0"
+dependencies = [
+ "hausweis-service-runtime",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "hausweis-organization-service"
+version = "0.1.0"
+dependencies = [
+ "hausweis-service-runtime",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "hausweis-service-runtime"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hausweis-rpc",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tonic",
+ "tracing",
+]
+
+[[package]]
 name = "hausweis-service-template"
 version = "0.1.0"
 dependencies = [
