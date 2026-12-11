@@ -306,7 +306,7 @@ impl HousePassportService for HousePassportServiceImpl {
         ctx: RequestContext,
         request: ServiceRequest<'_, GetPassportRequest>,
     ) -> ServiceResult<GetPassportResponse> {
-        self.get(Self::actor(&ctx)?, &request.passport_id).await
+        self.get(Self::actor(&ctx)?, request.passport_id).await
     }
     async fn list_my_passports(
         &self,
