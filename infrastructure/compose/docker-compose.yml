@@ -98,6 +98,18 @@ services:
       retries: 30
       start_period: 30s
 
+  temporal-namespace:
+    image: ${TEMPORAL_ADMIN_TOOLS_IMAGE:-temporalio/admin-tools:1.32.3}
+    restart: "no"
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+    volumes:
+      - ../temporal/create-default-namespace.sh:/scripts/create-default-namespace.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/create-default-namespace.sh"]
+
   temporal-ui:
     image: ${TEMPORAL_UI_IMAGE:-temporalio/ui:2.60.1}
     restart: unless-stopped
@@ -117,8 +129,8 @@ services:
       dockerfile: services/workflow-worker/Dockerfile
     restart: unless-stopped
     depends_on:
-      temporal:
-        condition: service_healthy
+      temporal-namespace:
+        condition: service_completed_successfully
     environment:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
@@ -128,8 +140,8 @@ services:
     image: hausweis/workflow-worker:local
     profiles: ["tools"]
     depends_on:
-      temporal:
-        condition: service_healthy
+      temporal-namespace:
+        condition: service_completed_successfully
     environment:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
