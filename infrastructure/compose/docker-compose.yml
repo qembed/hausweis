@@ -13,8 +13,6 @@ services:
       ORGANIZATION_MIGRATOR_PASSWORD: ${ORGANIZATION_MIGRATOR_PASSWORD:?Set ORGANIZATION_MIGRATOR_PASSWORD in .env}
       ACCESS_DB_PASSWORD: ${ACCESS_DB_PASSWORD:?Set ACCESS_DB_PASSWORD in .env}
       ACCESS_MIGRATOR_PASSWORD: ${ACCESS_MIGRATOR_PASSWORD:?Set ACCESS_MIGRATOR_PASSWORD in .env}
-      TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:?Set TEMPORAL_DB_PASSWORD in .env}
-      TEMPORAL_MIGRATOR_PASSWORD: ${TEMPORAL_MIGRATOR_PASSWORD:?Set TEMPORAL_MIGRATOR_PASSWORD in .env}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -43,14 +41,33 @@ services:
       retries: 10
       start_period: 5s
 
+  temporal-postgres:
+    image: ${TEMPORAL_POSTGRES_IMAGE:-postgres:16.16-bookworm}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: temporal_admin
+      POSTGRES_PASSWORD: ${TEMPORAL_POSTGRES_ADMIN_PASSWORD:?Set TEMPORAL_POSTGRES_ADMIN_PASSWORD in .env}
+      POSTGRES_DB: postgres
+      TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:?Set TEMPORAL_DB_PASSWORD in .env}
+      TEMPORAL_MIGRATOR_PASSWORD: ${TEMPORAL_MIGRATOR_PASSWORD:?Set TEMPORAL_MIGRATOR_PASSWORD in .env}
+    volumes:
+      - temporal_postgres_data:/var/lib/postgresql/data
+      - ../temporal/init-temporal-databases.sh:/docker-entrypoint-initdb.d/10-init-temporal-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
   temporal-schema:
     image: ${TEMPORAL_ADMIN_TOOLS_IMAGE:-temporalio/admin-tools:1.32.3}
     restart: "no"
     depends_on:
-      postgres:
+      temporal-postgres:
         condition: service_healthy
     environment:
-      POSTGRES_SEEDS: postgres
+      POSTGRES_SEEDS: temporal-postgres
       DB_PORT: "5432"
       POSTGRES_USER: temporal_migrator
       SQL_PASSWORD: ${TEMPORAL_MIGRATOR_PASSWORD:?Set TEMPORAL_MIGRATOR_PASSWORD in .env}
@@ -69,7 +86,7 @@ services:
       DB_PORT: "5432"
       POSTGRES_USER: temporal_app
       POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:?Set TEMPORAL_DB_PASSWORD in .env}
-      POSTGRES_SEEDS: postgres
+      POSTGRES_SEEDS: temporal-postgres
       BIND_ON_IP: 0.0.0.0
     ports:
       - "127.0.0.1:7233:7233"
@@ -107,4 +124,5 @@ services:
 
 volumes:
   postgres_data:
+  temporal_postgres_data:
   nats_data:
