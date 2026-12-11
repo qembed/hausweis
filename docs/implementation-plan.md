@@ -68,7 +68,7 @@ hAusWeis — не просто CRM для строительных компан�
 | Event broker | NATS JetStream |
 | Cache / ephemeral state | Redis — по необходимости |
 | Object storage | S3-compatible storage |
-| API Gateway | Готовое решение, не самописный бизнес-сервис |
+| NGINX Gateway | NGINX, самостоятельный deployable |
 | Observability | OpenTelemetry, Prometheus; Grafana — planned dashboard layer |
 | Logs | Structured JSON logs |
 | Local development | Docker Compose |
@@ -86,7 +86,7 @@ NATS JetStream — стартовая рекомендация. Перед produ
 ~~~text
 Customer SPA       Contractor Portal       Global Admin SPA
       \                    |                      /
-                    API Gateway
+                    NGINX Gateway
                          |
      +-------------------+----------------------+
      |                   |                      |
@@ -117,7 +117,7 @@ Customer SPA       Contractor Portal       Global Admin SPA
 PostgreSQL databases per service · Object Storage · Redis (optional)
 ~~~
 
-Схема показывает бизнес-границы, а не обязательную последовательность синхронных вызовов. Gateway отвечает за маршрутизацию и edge-политики, но не содержит бизнес-правил. Realtime доставляет события клиентам, но не владеет бизнес-состоянием.
+Схема показывает бизнес-границы, а не обязательную последовательность синхронных вызовов. NGINX отвечает за маршрутизацию и edge-политики, но не содержит бизнес-правил. Realtime доставляет события клиентам, но не владеет бизнес-состоянием.
 
 ### 3.2. Каталог сервисов
 
@@ -212,7 +212,7 @@ PostgreSQL databases per service · Object Storage · Redis (optional)
 - organization.employee.invite, organization.role.assign
 - contractor.profile.moderate, platform.user.suspend
 
-Аутентификация не должна синхронно вызывать Identity на каждом запросе. Gateway и каждый доменный сервис проверяют подпись JWT локально через общий crate auth-context; публичные ключи загружаются из JWKS и кэшируются с контролируемым обновлением. Проверяются issuer, audience, exp, nbf, signature и допустимый алгоритм. Токен содержит минимальный actor context и грубые scoped claims, но не полный список изменчивых прав на все паспорта. ACL хранит политики и bindings, выдаёт decision + policy_version; сервисы кэшируют решения по actor/action/resource/context и версии политики. События изменения политик инвалидируют кэш. Для чувствительных действий, немедленного отзыва и операций с высоким риском применяется актуальная онлайн-проверка ACL. Каждый сервис независимо проверяет права на собственном ресурсе и его состояние; UUID не является доказательством доступа.
+Аутентификация не должна синхронно вызывать Identity на каждом запросе. Каждый защищённый backend-сервис проверяет подпись JWT локально через общий crate hausweis-auth-context. На текущем baseline публичный JWKS snapshot передаётся сервисам через deployment configuration; автоматическое online refresh/cache и rotation automation — следующий security increment. Проверяются issuer, audience, exp, nbf, signature и допустимый алгоритм. Токен содержит минимальный actor context и грубые scoped claims, но не полный список изменчивых прав на все паспорта. ACL хранит политики и bindings, выдаёт decision + policy_version; сервисы кэшируют решения по actor/action/resource/context и версии политики. События изменения политик инвалидируют кэш. Для чувствительных действий, немедленного отзыва и операций с высоким риском применяется актуальная онлайн-проверка ACL. Каждый сервис независимо проверяет права на собственном ресурсе и его состояние; UUID не является доказательством доступа.
 
 ### 4.4. Приглашение исполнителя в паспорт
 
@@ -321,7 +321,7 @@ NATS JetStream — предлагаемый event broker. Примеры соб�
 
 ### 7.1. Gateway
 
-Gateway отвечает за TLS termination, маршрутизацию, rate limiting, базовую защиту от злоупотреблений, первичную локальную проверку JWT через auth-context/JWKS cache, WebSocket upgrade, correlation/request IDs, CORS и ограничения размера запросов. Gateway не вызывает Identity на каждом запросе и не является единственным местом проверки токена или прав.
+NGINX отвечает за TLS termination, ConnectRPC routing, rate limiting, request IDs и ограничения размера запросов. Он не проверяет JWT, не делает WebSocket upgrade для Centrifugo и не принимает ACL-решений. Centrifugo — отдельная Realtime точка входа.
 
 Каждый доменный сервис повторно проверяет подпись и claims JWT локально через тот же auth-context crate. ACL не находится в обязательном синхронном hot path: сервис сначала использует policy-versioned decision cache/scoped claims; online decision API нужен при cache miss, чувствительных операциях и требованиях немедленного отзыва. Ни Gateway, ни ACL не заменяют проверки локальных инвариантов и доступа к ресурсам.
 
@@ -515,7 +515,7 @@ hausweis/
 │   ├── realtime/
 │   ├── notification/
 │   └── audit/
-├── gateway/
+├── infrastructure/nginx/
 ├── frontend/
 │   ├── customer-portal/
 │   ├── contractor-portal/
@@ -527,7 +527,7 @@ hausweis/
 ├── crates/
 │   ├── observability/
 │   ├── messaging/
-│   ├── auth-context/
+│   ├── hausweis-auth-context/
 │   └── api-conventions/
 ├── infrastructure/
 │   ├── docker/
@@ -670,7 +670,7 @@ hausweis/
 **Результат:** единая безопасная работа с документами и файлами.
 
 ### Этап 11. Realtime и Notification
-- WebSocket gateway/Realtime Service.
+- Centrifugo Realtime delivery service.
 - Protobuf WebSocket envelope и версии протокола.
 - Авторизация подписок по passport scope.
 - NATS consumers и маршрутизация событий.
@@ -802,7 +802,7 @@ hausweis/
 ## 16. ADR — решения, которые нужно зафиксировать отдельно
 
 - ADR-0001: границы микросервисов и критерии независимого deployable.
-- ADR-0002: JWT authentication и локальная проверка через JWKS/auth-context.
+- ADR-0002: JWT authentication; ADR-0020: общий auth-context и Ed25519 JWKS; ADR-0019: NGINX Gateway.
 - ADR-0003: RBAC + resource-based authorization, ACL и policy-versioned cache.
 - ADR-0004: PostgreSQL database-per-service и правила миграций.
 - ADR-0005: NATS JetStream, naming, retention, retries и DLQ.
