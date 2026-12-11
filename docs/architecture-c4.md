@@ -11,7 +11,7 @@
 3. PostgreSQL на старте может быть одним кластером, но у каждого сервиса отдельная БД, runtime-role, миграции и backup boundary. Никаких межсервисных SQL JOIN.
 4. ConnectRPC + Protobuf — синхронные вызовы между backend-сервисами; NATS JetStream + Protobuf — асинхронные события; Temporal — durable orchestration долгих бизнес-процессов. Публичные HTTP/JSON endpoints допускаются только как внешняя boundary-интеграция.
 5. События публикуются через Transactional Outbox; потребители используют Inbox/idempotency.
-6. Gateway отвечает за edge concerns, но не заменяет авторизацию в сервисах.
+6. NGINX Gateway отвечает за TLS termination, routing и edge limits, но не заменяет локальную JWT verification и ACL в сервисах. Identity публикует Ed25519 JWKS; сервисы используют общий hausweis-auth-context.
 7. Каждый сервис проверяет доступ к принадлежащим ему ресурсам. UUID не является доказательством доступа.
 8. WebSocket — канал доставки, а не источник истины. Ephemeral connections/subscriptions живут в памяти Realtime; durable offsets принадлежат JetStream, долговременные уведомления — Notification DB.
 9. Сначала Docker Compose и CI. Kubernetes/service mesh — только при обоснованной эксплуатационной потребности.
@@ -50,7 +50,7 @@ flowchart TB
     O[Contractor Portal SPA<br/>Rust WASM · Dominator · FRP]
     A[Global Admin SPA<br/>Rust WASM · Dominator · FRP]
   end
-  GW[Ingress / API Gateway]
+  GW[NGINX API Gateway]
   I[Identity Service]
   ORG[Organization Service]
   ACL[Access Control Service]
@@ -59,7 +59,7 @@ flowchart TB
   PROJ[Project Service]
   CON[Construction Service]
   DOC[Document Service]
-  RT[Realtime Service<br/>WebSocket + Protobuf]
+  RT[Centrifugo<br/>Realtime WebSocket + Protobuf payload]
   TW[Temporal Workflow Worker<br/>Rust SDK]
   TS[Temporal Server]
   NOT[Notification Service]
@@ -123,7 +123,7 @@ flowchart TB
 | identity-service | Учётные записи, credentials, сессии, refresh rotation | identity_db |
 | organization-service | Компания/ИП, membership, invitations, employee profiles | organization_db |
 | access-control-service | Permission catalog, scoped role bindings, delegation policies | access_db |
-| api-gateway | TLS, routing, rate limits, request IDs | Нет бизнес-БД |
+| nginx-gateway | TLS termination, ConnectRPC routing, rate limits, request IDs | Нет бизнес-БД |
 | nats | Durable event transport | JetStream storage |
 | postgres-business | PostgreSQL 18.7 cluster для Identity, Organization и ACL | Отдельные business DB |
 | temporal-postgres | PostgreSQL 16.16 cluster для Temporal persistence | temporal, temporal_visibility |
