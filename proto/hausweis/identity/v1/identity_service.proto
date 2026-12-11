@@ -14,6 +14,12 @@ service IdentityService {
   rpc RefreshSession(RefreshSessionRequest) returns (RefreshSessionResponse);
   // Revokes the session identified by the supplied refresh token.
   rpc Logout(LogoutRequest) returns (LogoutResponse);
+  // Confirms an email address using a single-use verification token.
+  rpc VerifyEmail(VerifyEmailRequest) returns (VerifyEmailResponse);
+  // Requests a password-reset email without revealing account existence.
+  rpc RequestPasswordReset(RequestPasswordResetRequest) returns (RequestPasswordResetResponse);
+  // Sets a new password using a single-use reset token.
+  rpc ResetPassword(ResetPasswordRequest) returns (ResetPasswordResponse);
 }
 
 enum AccountStatus {
