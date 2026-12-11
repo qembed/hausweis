@@ -870,7 +870,7 @@ hausweis/
 8. Реализовать Identity Service.
 9. Реализовать Organization Service и первый поток приглашения с Temporal orchestration.
 10. Реализовать Access Control как отдельный deployable и тесты изоляции.
-11. Зафиксировать House Passport API/ownership contract (ADR-0022); реализовать Passport Service после передачи verified actor context в ConnectRPC handlers.
+11. Зафиксировать House Passport API/ownership contract (ADR-0022); реализовать Passport Service, используя VerifiedActorContext, уже передаваемый runtime в ConnectRPC RequestContext.
 12. Сделать первый вертикальный сценарий: регистрация клиента → создание паспорта → заполнение начальных данных.
 
 ## 19. Критерии успешного MVP
