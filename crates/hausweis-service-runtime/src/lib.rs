@@ -1,10 +1,11 @@
-use std::{error::Error, net::SocketAddr};
+use std::{error::Error, net::SocketAddr, sync::Arc};
 
-use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
+use axum::{Json, Router as AxumRouter, extract::State, http::StatusCode, routing::get};
+use connectrpc::{
+    RequestContext, Response, Router as ConnectRouter, ServiceRequest, ServiceResult,
+};
 use hausweis_rpc::{
-    hausweis::infrastructure::v1::runtime_service_server::{
-        RuntimeService as RuntimeServiceTrait, RuntimeServiceServer,
-    },
+    hausweis::infrastructure::v1::RuntimeService as RuntimeServiceTrait,
     proto::hausweis::infrastructure::v1::{
         CheckReadinessRequest, CheckReadinessResponse, GetRuntimeInfoRequest,
         GetRuntimeInfoResponse,
@@ -13,7 +14,6 @@ use hausweis_rpc::{
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
-use tonic::{Request, Response, Status, transport::Server};
 
 #[derive(Clone)]
 struct HttpState {
@@ -43,62 +43,55 @@ struct RuntimeServiceImpl {
     pool: PgPool,
 }
 
-#[tonic::async_trait]
+#[allow(refining_impl_trait)]
 impl RuntimeServiceTrait for RuntimeServiceImpl {
     async fn get_runtime_info(
         &self,
-        _request: Request<GetRuntimeInfoRequest>,
-    ) -> Result<Response<GetRuntimeInfoResponse>, Status> {
-        Ok(Response::new(GetRuntimeInfoResponse {
+        _context: RequestContext,
+        _request: ServiceRequest<'_, GetRuntimeInfoRequest>,
+    ) -> ServiceResult<GetRuntimeInfoResponse> {
+        Response::ok(GetRuntimeInfoResponse {
             service_name: self.service_name.to_owned(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
             build_revision: option_env!("GIT_SHA").unwrap_or("unknown").to_owned(),
-        }))
+        })
     }
 
     async fn check_readiness(
         &self,
-        _request: Request<CheckReadinessRequest>,
-    ) -> Result<Response<CheckReadinessResponse>, Status> {
+        _context: RequestContext,
+        _request: ServiceRequest<'_, CheckReadinessRequest>,
+    ) -> ServiceResult<CheckReadinessResponse> {
         match sqlx::query("SELECT 1").execute(&self.pool).await {
-            Ok(_) => Ok(Response::new(CheckReadinessResponse {
+            Ok(_) => Response::ok(CheckReadinessResponse {
                 ready: true,
                 message: "database connection is healthy".into(),
-            })),
-            Err(error) => Err(Status::unavailable(format!(
+            }),
+            Err(error) => Err(connectrpc::ConnectError::unavailable(format!(
                 "database unavailable: {error}"
             ))),
         }
     }
 }
 
+/// One HTTP listener serves health/readiness and ConnectRPC endpoints.
 pub async fn run(
     service_name: &'static str,
     pool: PgPool,
     http_addr: &str,
-    grpc_addr: &str,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
-    let grpc_addr: SocketAddr = grpc_addr.parse()?;
-    let http_listener = TcpListener::bind(http_addr).await?;
-    let router = Router::new()
+    let address: SocketAddr = http_addr.parse()?;
+    let listener = TcpListener::bind(address).await?;
+
+    let connect_router = ConnectRouter::new()
+        .add_service(Arc::new(RuntimeServiceImpl { service_name, pool: pool.clone() }));
+    let app = AxumRouter::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
-        .with_state(HttpState { pool: pool.clone() });
-    let grpc_service = RuntimeServiceServer::new(RuntimeServiceImpl { service_name, pool });
+        .with_state(HttpState { pool })
+        .fallback_service(connect_router.into_axum_service());
 
-    tracing::info!(service_name, %http_addr, %grpc_addr, "starting domain service");
-    let http_server = async {
-        axum::serve(http_listener, router).await?;
-        Ok::<(), Box<dyn Error + Send + Sync>>(())
-    };
-    let grpc_server = async {
-        Server::builder()
-            .add_service(grpc_service)
-            .serve(grpc_addr)
-            .await?;
-        Ok::<(), Box<dyn Error + Send + Sync>>(())
-    };
-
-    tokio::try_join!(http_server, grpc_server)?;
+    tracing::info!(service_name, %address, "starting ConnectRPC domain service");
+    axum::serve(listener, app).await?;
     Ok(())
 }

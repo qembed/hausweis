@@ -2,14 +2,14 @@
 
 **Статус:** архитектурная база MVP.  
 **Стиль:** domain-oriented microservices, event-driven integration.  
-**Backend:** Rust, Tokio, Axum, SQLx, PostgreSQL. **Contracts/serialization:** Protocol Buffers (Protobuf) from shared `.proto` sources. **Internal RPC:** gRPC. **Messaging:** NATS JetStream + Protobuf events. **Realtime:** WebSocket binary frames + Protobuf envelopes. **Frontend:** три Rust/WASM SPA на Dominator + futures-signals (FRP).
+**Backend:** Rust, Tokio, Axum, SQLx, PostgreSQL. **Contracts/serialization:** Protocol Buffers (Protobuf) from shared `.proto` sources. **Internal RPC:** ConnectRPC. **Messaging:** NATS JetStream + Protobuf events. **Realtime:** ConnectRPC over HTTP for RPC; Centrifugo WebSocket for Realtimes. **Frontend:** три Rust/WASM SPA на Dominator + futures-signals (FRP).
 
 ## 1. Архитектурные решения
 
 1. Каждый сервис — независимый deployable с собственным доменом, API, миграциями, данными и CI-проверками.
 2. Начинаем с малого набора MVP-сервисов. Целевая карта из implementation-plan.md — roadmap, не список сервисов для одновременного запуска.
 3. PostgreSQL на старте может быть одним кластером, но у каждого сервиса отдельная БД, runtime-role, миграции и backup boundary. Никаких межсервисных SQL JOIN.
-4. gRPC + Protobuf — синхронные вызовы между backend-сервисами; NATS JetStream + Protobuf — асинхронные события; Temporal — durable orchestration долгих бизнес-процессов. Публичные HTTP/JSON endpoints допускаются только как внешняя boundary-интеграция.
+4. ConnectRPC + Protobuf — синхронные вызовы между backend-сервисами; NATS JetStream + Protobuf — асинхронные события; Temporal — durable orchestration долгих бизнес-процессов. Публичные HTTP/JSON endpoints допускаются только как внешняя boundary-интеграция.
 5. События публикуются через Transactional Outbox; потребители используют Inbox/idempotency.
 6. Gateway отвечает за edge concerns, но не заменяет авторизацию в сервисах.
 7. Каждый сервис проверяет доступ к принадлежащим ему ресурсам. UUID не является доказательством доступа.
@@ -75,14 +75,14 @@ flowchart TB
   C <-->|WebSocket / Protobuf| RT
   O <-->|WebSocket / Protobuf| RT
   A <-->|WebSocket / Protobuf| RT
-  GW -->|gRPC / Protobuf| I
-  GW -->|gRPC / Protobuf| ORG
-  GW -->|gRPC / Protobuf| ACL
-  GW -->|gRPC / Protobuf| HP
-  GW -->|gRPC / Protobuf| LAND
-  GW -->|gRPC / Protobuf| PROJ
-  GW -->|gRPC / Protobuf| CON
-  GW -->|gRPC / Protobuf| DOC
+  GW -->|ConnectRPC / Protobuf| I
+  GW -->|ConnectRPC / Protobuf| ORG
+  GW -->|ConnectRPC / Protobuf| ACL
+  GW -->|ConnectRPC / Protobuf| HP
+  GW -->|ConnectRPC / Protobuf| LAND
+  GW -->|ConnectRPC / Protobuf| PROJ
+  GW -->|ConnectRPC / Protobuf| CON
+  GW -->|ConnectRPC / Protobuf| DOC
   I --- DB
   ORG --- DB
   ACL --- DB
@@ -180,13 +180,13 @@ sequenceDiagram
   participant ORG as Organization
   User->>SPA: Регистрация
   SPA->>GW: WebSocket ClientFrame: Register
-  GW->>ID: gRPC Register
+  GW->>ID: ConnectRPC Register
   ID->>ID: Validate + hash + persist
   ID->>N: identity.user.registered via outbox
   ID-->>SPA: Registration result
   User->>SPA: Создать компанию/ИП
   SPA->>GW: WebSocket ClientFrame: CreateOrganization
-  GW->>ORG: gRPC CreateOrganization
+  GW->>ORG: ConnectRPC CreateOrganization
   ORG->>ORG: Organization + owner membership
   ORG->>N: organization.created via outbox
   ORG-->>SPA: Organization summary
@@ -246,8 +246,8 @@ sequenceDiagram
 
 ### Protobuf и транспорт
 - Единый источник внутренних контрактов: proto/**/*.proto, с package major version.
-- Frontend ↔ Gateway/Realtime: WebSocket binary frames + Protobuf envelope.
-- Gateway ↔ backend services: gRPC + Protobuf; внутренний REST/JSON не используется.
+- Frontend ↔ Gateway/Realtime: ConnectRPC over HTTP for RPC; Centrifugo WebSocket for Realtime.
+- Gateway ↔ backend services: ConnectRPC + Protobuf; внутренний REST/JSON не используется.
 - NATS JetStream: Protobuf EventEnvelope и типизированные Protobuf payload messages.
 - JSON/OpenAPI допускаются только на внешних интеграционных границах, если этого требует провайдер.
 - Rust-код генерируется из общих .proto для backend и WASM; generated code не редактируется вручную.

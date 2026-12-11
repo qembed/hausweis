@@ -7,9 +7,9 @@ license.workspace = true
 
 [dependencies]
 axum.workspace = true
+connectrpc = { workspace = true, features = ["axum"] }
 hausweis-rpc = { path = "../hausweis-rpc" }
 serde_json.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
-tonic.workspace = true
 tracing.workspace = true

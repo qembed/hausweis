@@ -19,5 +19,6 @@
 | [0015](./0015-protobuf-rust-runtime.md) | Rust Protobuf runtime и разделение message/gRPC crates | Принято |
 | [0016](./0016-domain-service-runtime.md) | Независимый runtime доменных сервисов | Принято |
 | [0017](./0017-centrifugo-realtime.md) | Centrifugo + Redis для Realtime fan-out и recovery | Принято |
+| [0018](./0018-connectrpc-buffa.md) | ConnectRPC + Buffa как RPC и Protobuf runtime | Принято |
 
 Номера ADR стабильны и не переиспользуются. Изменение принятого решения оформляется новым ADR, а не переписыванием истории.

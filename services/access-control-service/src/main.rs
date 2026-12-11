@@ -13,8 +13,6 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .json()
         .init();
 
-    // Migrations use a separate DDL-capable credential. Runtime queries use the
-    // restricted application role configured by DATABASE_URL.
     let migration_pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&env::var("MIGRATOR_DATABASE_URL")?)
@@ -30,7 +28,6 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         "access-control-service",
         application_pool,
         &env::var("HTTP_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into()),
-        &env::var("GRPC_ADDR").unwrap_or_else(|_| "0.0.0.0:9090".into()),
     )
     .await
 }
