@@ -18,5 +18,6 @@
 | [0014](./0014-protobuf-contract-standard.md) | Protobuf как единый внутренний контрактный стандарт | Принято |
 | [0015](./0015-protobuf-rust-runtime.md) | Rust Protobuf runtime и разделение message/gRPC crates | Принято |
 | [0016](./0016-domain-service-runtime.md) | Независимый runtime доменных сервисов | Принято |
+| [0017](./0017-centrifugo-realtime.md) | Centrifugo + Redis для Realtime fan-out и recovery | Принято |
 
 Номера ADR стабильны и не переиспользуются. Изменение принятого решения оформляется новым ADR, а не переписыванием истории.

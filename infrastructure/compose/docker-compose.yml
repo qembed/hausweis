@@ -25,7 +25,6 @@ services:
       retries: 20
       start_period: 10s
 
-
   identity-service:
     image: hausweis/identity-service:local
     build:
@@ -98,6 +97,36 @@ services:
       timeout: 5s
       retries: 10
       start_period: 5s
+
+  redis:
+    image: ${REDIS_IMAGE:-redis:8.12.2-alpine3.23}
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - centrifugo_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  centrifugo:
+    image: ${CENTRIFUGO_IMAGE:-centrifugo/centrifugo:v6.10.5}
+    restart: unless-stopped
+    command: ["centrifugo", "-c", "/centrifugo/config.json"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      CENTRIFUGO_HTTP_API_KEY: ${CENTRIFUGO_HTTP_API_KEY:?Set CENTRIFUGO_HTTP_API_KEY in .env}
+      CENTRIFUGO_CLIENT_TOKEN_JWKS_PUBLIC_ENDPOINT: ${CENTRIFUGO_JWKS_PUBLIC_ENDPOINT:-http://identity-service:8080/.well-known/jwks.json}
+    volumes:
+      - ../centrifugo/config.json:/centrifugo/config.json:ro
+    ports:
+      - "127.0.0.1:8000:8000"
 
   temporal-postgres:
     image: ${TEMPORAL_POSTGRES_IMAGE:-postgres:16.16-bookworm}
@@ -213,3 +242,4 @@ volumes:
   postgres_data:
   temporal_postgres_data:
   nats_data:
+  centrifugo_redis_data:
