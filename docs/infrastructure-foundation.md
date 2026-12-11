@@ -196,7 +196,7 @@ Typed config struct на сервис; никаких scattered env::var. Раз
 | NATS Server | 2.15.3 | Последний опубликованный stable релиз на дату проверки |
 | Temporal Server | 1.32.3 | Поддерживаемый `temporalio/server`, PostgreSQL persistence |
 | Temporal admin-tools | 1.32.3 | Совпадает с server для schema setup/migrations |
-| Temporal Rust SDK | 1.0.0 | GA; все основные SDK crates закреплены одной точной версией |
+| Temporal Rust SDK | 1.4.0 | Последний stable GA релиз на 2026-12-11; все SDK crates закреплены одной точной версией |
 | Temporal UI | 2.60.1 | Локальный Web UI |
 | Docker Compose | Compose Specification | Совместимый Compose v2 с поддержкой нескольких --env-file; версия окружения фиксируется в dev guide |
 
