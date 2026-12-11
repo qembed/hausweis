@@ -259,7 +259,7 @@ sequenceDiagram
   "occurred_at": "2026-12-11T00:00:00Z",
   "producer": "organization-service",
   "tenant_id": "uuid-or-null",
-  "subject": { "type": "organization", "id": "uuid" },
+  "subject": { "type": "membership", "id": "uuid" },
   "correlation_id": "uuid",
   "causation_id": "uuid-or-null",
   "payload": {}
@@ -269,7 +269,7 @@ sequenceDiagram
 
 ## 8. Data ownership
 
-- identity_db, organization_db, access_db создаются отдельно; у каждого сервиса отдельная runtime роль.
+- identity_db, organization_db, access_db создаются отдельно; у каждого сервиса отдельная runtime роль. Temporal использует отдельный PostgreSQL 16.16 cluster с temporal и temporal_visibility.
 - Только владелец сервиса выполняет миграции своей БД.
 - Нет cross-database foreign keys и прямого чтения чужих таблиц.
 - Межсервисные ссылки — opaque IDs, проверяемые через API/events.
