@@ -49,8 +49,11 @@ jobs:
               - 'proto/hausweis/infrastructure/**'
               - 'proto/hausweis/organization/**'
               - 'proto/hausweis/access/**'
-              - 'infrastructure/**'
-              - '!infrastructure/compose/**'
+              - 'infrastructure/nginx/**'
+              - 'infrastructure/centrifugo/**'
+              - 'infrastructure/temporal/**'
+              - 'infrastructure/postgres/**'
+              - 'infrastructure/versions.env'
 
   rust:
     needs: changes
