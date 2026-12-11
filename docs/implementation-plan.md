@@ -58,12 +58,12 @@ hAusWeis — не просто CRM для строительных компан�
 | SQL access | SQLx |
 | Database | PostgreSQL |
 | Migrations | SQLx migrations |
-| Internal RPC | ConnectRPC + Protobuf (Tonic) |
-| Client realtime | WebSocket binary frames + Protobuf |
+| Internal RPC | ConnectRPC + Protobuf |
+| Client realtime | Centrifugo WebSocket + Protobuf payloads |
 | Event transport | NATS JetStream + Protobuf |
 | Contract source | Shared `.proto` + Buf |
-| Shared Protobuf messages | `hausweis-proto` (Prost; native + WASM) |
-| Generated backend RPC | `hausweis-rpc` (Tonic; backend only) |
+| Shared Protobuf messages | `hausweis-proto` (Buffa; native + WASM) |
+| Generated RPC contracts | `hausweis-rpc` (ConnectRPC; shared contracts façade) |
 | External integrations | REST/JSON + OpenAPI only when required by provider |
 | Event broker | NATS JetStream |
 | Cache / ephemeral state | Redis — по необходимости |
