@@ -108,11 +108,22 @@ pub async fn run_with_routes(
     http_addr: &str,
     extra_routes: AxumRouter,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
+    run_with_routes_and_connect(service_name, pool, http_addr, extra_routes, ConnectRouter::new()).await
+}
+
+/// Runs the standard runtime endpoints plus caller-provided Connect services.
+pub async fn run_with_routes_and_connect(
+    service_name: &'static str,
+    pool: PgPool,
+    http_addr: &str,
+    extra_routes: AxumRouter,
+    connect_services: ConnectRouter,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
     let address: SocketAddr = http_addr.parse()?;
     let listener = TcpListener::bind(address).await?;
 
     let extra_routes: AxumRouter<HttpState> = extra_routes.with_state(());
-    let connect_router = ConnectRouter::new()
+    let connect_router = connect_services
         .add_service(Arc::new(RuntimeServiceImpl { service_name, pool: pool.clone() }));
     let app = AxumRouter::new()
         .route("/healthz", get(healthz))
