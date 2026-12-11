@@ -274,18 +274,18 @@ HTTP REST через Axum используется для запросов, гд
 ### 6.2. Асинхронные события
 
 NATS JetStream — предлагаемый event broker. Примеры событий:
-- identity.user.registered.v1
-- organization.created.v1
-- organization.invitation.created.v1
-- organization.membership.activated.v1
-- land.plot.linked_to_passport.v1
-- project.version.uploaded.v1
-- project.version.approved.v1
-- passport.stage.started.v1
-- construction.task.assigned.v1
-- construction.inspection.completed.v1
-- construction.stage.accepted.v1
-- document.version.added.v1
+- identity.user.registered
+- organization.created
+- organization.invitation.created
+- organization.membership.activated
+- land.plot.linked_to_passport
+- project.version.uploaded
+- project.version.approved
+- passport.stage.started
+- construction.task.assigned
+- construction.inspection.completed
+- construction.stage.accepted
+- document.version.added
 
 Единый envelope для всех доменных событий определён в `contracts/events/event-envelope.v1.schema.json`. Обязательные поля: `event_id`, `event_type`, `event_version`, `occurred_at`, `producer`, `tenant_id`, `subject`, `correlation_id`, `causation_id`, `payload`. `producer` — стабильный service id (например, `construction-service`), `subject` — объект `{type,id}`; конкретные идентификаторы не дублируются в envelope как `passport_id`/ `subject_id`. Для каждого события payload имеет отдельную версионируемую схему. Примеры и правила находятся в `contracts/events/README.md`.
 
