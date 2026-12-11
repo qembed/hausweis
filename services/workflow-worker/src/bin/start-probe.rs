@@ -1,4 +1,4 @@
-use std::error::Error;
+use std::{error::Error, time::Duration};
 
 use hausweis_workflow_worker::PlatformProbeWorkflow;
 use temporalio_client::{
@@ -27,9 +27,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         )
         .await?;
 
-    let result = handle
-        .get_result(WorkflowGetResultOptions::default())
-        .await?;
+    let result = tokio::time::timeout(
+        Duration::from_secs(30),
+        handle.get_result(WorkflowGetResultOptions::default()),
+    )
+    .await??;
     println!("{result}");
     Ok(())
 }
