@@ -1,0 +1,276 @@
+# hAusWeis — C4 architecture baseline
+
+**Статус:** архитектурная база MVP.  
+**Стиль:** domain-oriented microservices, event-driven integration.  
+**Backend:** Rust, Tokio, Axum, SQLx, PostgreSQL. **Messaging:** NATS JetStream. **Realtime:** WebSocket + MessagePack. **Frontend:** три Rust/WASM SPA на Dominator + futures-signals (FRP).
+
+## 1. Архитектурные решения
+
+1. Каждый сервис — независимый deployable с собственным доменом, API, миграциями, данными и CI-проверками.
+2. Начинаем с малого набора MVP-сервисов. Целевая карта из implementation-plan.md — roadmap, не список сервисов для одновременного запуска.
+3. PostgreSQL на старте может быть одним кластером, но у каждого сервиса отдельная БД, runtime-role, миграции и backup boundary. Никаких межсервисных SQL JOIN.
+4. REST — для немедленного request/response; NATS JetStream — для доменных событий и фоновых процессов.
+5. События публикуются через Transactional Outbox; потребители используют Inbox/idempotency.
+6. Gateway отвечает за edge concerns, но не заменяет авторизацию в сервисах.
+7. Каждый сервис проверяет доступ к принадлежащим ему ресурсам. UUID не является доказательством доступа.
+8. WebSocket — канал доставки, а не источник истины. Состояние хранится в БД владельца домена.
+9. Сначала Docker Compose и CI. Kubernetes/service mesh — только при обоснованной эксплуатационной потребности.
+10. Frontend — отдельные SPA с собственными route/state; общими остаются визуальные токены, компоненты нижнего уровня и контракты.
+
+## 2. C4 Level 1 — System Context
+
+~~~mermaid
+flowchart LR
+  Customer[Клиент / владелец дома]
+  OrgAdmin[Администратор компании или ИП]
+  Worker[Сотрудник / специалист]
+  PlatformAdmin[Общий администратор]
+  H((hAusWeis))
+  Mail[Email / Push provider]
+  Registry[Кадастровые и картографические источники]
+  Files[(S3 object storage)]
+
+  Customer -->|Паспорт дома, участок, проект, ход работ| H
+  OrgAdmin -->|Организация, сотрудники, назначения| H
+  Worker -->|Работы, отчёты, документы| H
+  PlatformAdmin -->|Модерация и справочники| H
+  H <--> Mail
+  H <--> Registry
+  H <--> Files
+~~~
+
+**Границы доверия:** клиент; организация; сотрудник с назначением; platform admin; внешние провайдеры. Внешние данные и загружаемые файлы считаются недоверенными до проверки.
+
+## 3. C4 Level 2 — Containers
+
+~~~mermaid
+flowchart TB
+  subgraph Browser[Браузер]
+    C[Customer SPA<br/>Rust WASM · Dominator · FRP]
+    O[Contractor Portal SPA<br/>Rust WASM · Dominator · FRP]
+    A[Global Admin SPA<br/>Rust WASM · Dominator · FRP]
+  end
+  GW[Ingress / API Gateway]
+  I[Identity Service]
+  ORG[Organization Service]
+  ACL[Access Control Service]
+  HP[House Passport Service]
+  LAND[Land Registry Service]
+  PROJ[Project Service]
+  CON[Construction Service]
+  DOC[Document Service]
+  RT[Realtime Service<br/>WebSocket + MessagePack]
+  NOT[Notification Service]
+  AUD[Audit Service]
+  N[(NATS JetStream)]
+  DB[(PostgreSQL cluster<br/>separate DB per service)]
+  S3[(Object Storage)]
+  OTEL[OpenTelemetry Collector]
+
+  C --> GW
+  O --> GW
+  A --> GW
+  C <-->|WebSocket| RT
+  O <-->|WebSocket| RT
+  A <-->|WebSocket| RT
+  GW --> I
+  GW --> ORG
+  GW --> ACL
+  GW --> HP
+  GW --> LAND
+  GW --> PROJ
+  GW --> CON
+  GW --> DOC
+  I --- DB
+  ORG --- DB
+  ACL --- DB
+  HP --- DB
+  LAND --- DB
+  PROJ --- DB
+  CON --- DB
+  DOC --- DB
+  RT --- DB
+  NOT --- DB
+  AUD --- DB
+  I <--> N
+  ORG <--> N
+  ACL <--> N
+  HP <--> N
+  LAND <--> N
+  PROJ <--> N
+  CON <--> N
+  DOC <--> N
+  RT <--> N
+  NOT <--> N
+  AUD <--> N
+  DOC --> S3
+  NOT -->|Email / Push| OTEL
+  I -. telemetry .-> OTEL
+  ORG -. telemetry .-> OTEL
+  HP -. telemetry .-> OTEL
+~~~
+
+Схема — целевая карта. MVP deployment set: Identity, Organization, Access Control, Gateway, PostgreSQL, NATS, telemetry. House Passport добавляется следующим продуктовым сервисом. Остальные домены вводятся по мере появления сквозных сценариев.
+
+## 4. MVP deployables и ответственность
+
+| Deployable | Ответственность | Данные |
+|---|---|---|
+| identity-service | Учётные записи, credentials, сессии, refresh rotation | identity_db |
+| organization-service | Компания/ИП, membership, invitations, employee profiles | organization_db |
+| access-control-service | Permission catalog, scoped role bindings, delegation policies | access_db |
+| api-gateway | TLS, routing, rate limits, request IDs | Нет бизнес-БД |
+| nats | Durable event transport | JetStream storage |
+| postgres | Один кластер, отдельные БД и роли | Разделённые DB |
+| customer-spa | Клиентский опыт | Нет авторитетных бизнес-данных |
+| contractor-spa | Компания и сотрудники | Нет авторитетных бизнес-данных |
+| global-admin-spa | Модерация платформы | Нет авторитетных бизнес-данных |
+
+## 5. C4 Level 3 — сервисы MVP
+
+### Identity Service
+~~~mermaid
+flowchart TB
+  HTTP[Axum transport] --> UC[Application use cases]
+  UC --> Domain[User · Credential · Session]
+  UC --> Ports[Repository / Hasher / Token signer ports]
+  Ports --> PG[(identity_db)]
+  UC --> Outbox[(Outbox)]
+~~~
+Владеет регистрацией, подтверждением email, login/logout, Argon2id password hashes, восстановлением доступа, сессиями, refresh rotation/revocation и состоянием блокировки аккаунта. Не владеет membership и паспортными правами.
+
+### Organization Service
+~~~mermaid
+flowchart TB
+  HTTP[Axum transport] --> UC[Application use cases]
+  UC --> Domain[Organization · Membership · Invitation · EmployeeProfile]
+  UC --> Ports[Repository ports]
+  Ports --> PG[(organization_db)]
+  UC --> Outbox[(Outbox)]
+~~~
+Владеет компаниями и ИП, членством, приглашениями, рабочими профилями и управлением сотрудниками. Членство в организации само по себе не даёт доступ ко всем паспортам клиентов.
+
+### Access Control Service
+~~~mermaid
+flowchart TB
+  API[Authorization decision API] --> Policy[Policy evaluator]
+  Policy --> Bindings[Scoped role bindings]
+  Policy --> Catalog[Permission catalog]
+  Bindings --> DB[(access_db)]
+  Catalog --> DB
+~~~
+Владеет платформенными, организационными, паспортными и task scopes; ролевыми назначениями, permissions и правилами делегирования. Domain service обязан применять решение к собственному ресурсу и его состоянию.
+
+## 6. C4 Level 4 — критические сценарии
+
+### Регистрация и организация
+~~~mermaid
+sequenceDiagram
+  actor User
+  participant SPA
+  participant ID as Identity
+  participant N as NATS
+  participant ORG as Organization
+  User->>SPA: Регистрация
+  SPA->>ID: POST /api/v1/identity/registrations
+  ID->>ID: Validate + hash + persist
+  ID->>N: identity.user.registered.v1 via outbox
+  ID-->>SPA: Registration result
+  User->>SPA: Создать компанию/ИП
+  SPA->>ORG: POST /api/v1/organizations
+  ORG->>ORG: Organization + owner membership
+  ORG->>N: organization.created.v1 via outbox
+  ORG-->>SPA: Organization summary
+~~~
+
+### Приглашение сотрудника
+~~~mermaid
+sequenceDiagram
+  actor Admin as Администратор организации
+  actor Employee as Сотрудник
+  participant ORG as Organization
+  participant ACL as Access Control
+  participant N as NATS
+  Admin->>ORG: Создать приглашение
+  ORG->>ORG: Pending invitation
+  ORG-->>Employee: Email / invite link
+  Employee->>ORG: Принять приглашение
+  ORG->>ORG: Activate membership
+  ORG->>N: organization.membership.activated.v1
+  N-->>ACL: Membership activated
+  Admin->>ACL: Назначить роль в пределах делегирования
+  ACL->>ACL: Проверить delegation ceiling
+  ACL-->>Admin: Role binding created
+~~~
+
+### Авторизация запроса
+~~~mermaid
+sequenceDiagram
+  actor User
+  participant GW as Gateway
+  participant S as Domain service
+  participant ID as Identity
+  participant ACL as Access Control
+  User->>GW: Request + access credential
+  GW->>S: Forward + trace context
+  S->>ID: Validate token/session
+  S->>ACL: Can actor perform action on resource?
+  ACL-->>S: Decision + policy version
+  S->>S: Validate resource state and execute
+  S-->>User: Result
+~~~
+
+## 7. Межсервисные контракты
+
+### HTTP
+- Public prefix: /api/v1.
+- REST/JSON + OpenAPI; UTC RFC 3339; UUID/ULID как строки.
+- Стабильный error envelope: code, safe message, request_id, optional field errors.
+- Cursor pagination для растущих списков.
+- Idempotency-Key для повторяемых команд.
+- Internal API доступны только в private network и требуют service identity.
+
+### Event envelope
+~~~json
+{
+  "event_id": "uuid",
+  "event_type": "organization.membership.activated",
+  "event_version": 1,
+  "occurred_at": "2026-12-11T00:00:00Z",
+  "producer": "organization-service",
+  "correlation_id": "uuid",
+  "causation_id": "uuid",
+  "tenant_id": "uuid-or-null",
+  "subject_id": "uuid-or-null",
+  "payload": {}
+}
+~~~
+События — факты в прошедшем времени, не команды и не дампы ORM. Outbox фиксируется в одной транзакции с изменением доменных данных. Consumer дедуплицирует по event_id, использует bounded retries и quarantine/DLQ. Breaking schema change — новая версия события.
+
+## 8. Data ownership
+
+- identity_db, organization_db, access_db создаются отдельно; у каждого сервиса отдельная runtime роль.
+- Только владелец сервиса выполняет миграции своей БД.
+- Нет cross-database foreign keys и прямого чтения чужих таблиц.
+- Межсервисные ссылки — opaque IDs, проверяемые через API/events.
+- Read models строятся из событий и могут быть пересозданы; они не являются владельцами исходных данных.
+- Для многошаговых процессов используется Saga с наблюдаемым состоянием и компенсирующими действиями.
+
+## 9. Security baseline
+
+TLS на ingress; service identity внутри сети; Argon2id; короткоживущие access credentials; refresh rotation и reuse detection; MFA для platform admin и настоятельно рекомендуется для organization admin; rate limits на login/reset/invitation; CORS allowlist; CSRF защита при cookie auth; проверка actor/scope/resource в каждом сервисе; авторизация каждой WebSocket subscription; отсутствие секретов в логах; аудит privilege grants, moderation и membership changes.
+
+## 10. Observability
+
+В HTTP, событиях и фоновых задачах распространяются trace_id и correlation_id. Сервисы предоставляют /health/live, /health/ready и приватный /metrics. Минимальные метрики: HTTP latency/error rate, DB pool saturation, NATS publish/consume errors, consumer lag, outbox age, retries, active sockets, authorization denials.
+
+## 11. Architecture acceptance checklist
+
+- [ ] У каждого сервиса определён владелец данных и независимые миграции.
+- [ ] Нет чужих persistence models и cross-service SQL joins.
+- [ ] HTTP/event contracts версионируются и тестируются.
+- [ ] Все event-producing writes используют outbox.
+- [ ] Consumers идемпотентны и имеют retry/quarantine policy.
+- [ ] Каждый endpoint проверяет actor, scope, resource и состояние ресурса.
+- [ ] Correlation IDs проходят через HTTP, events и background tasks.
+- [ ] Каждый сервис отдельно собирается, тестируется и контейнеризуется.
