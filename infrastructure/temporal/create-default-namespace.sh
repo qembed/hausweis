@@ -5,10 +5,10 @@ set -eu
 
 # The default namespace is not created by a self-hosted Temporal Server.
 # Keep this step idempotent so recreating the one-shot container is safe.
-if temporal operator namespace describe --namespace default >/dev/null 2>&1; then
+if temporal operator namespace describe --namespace default --address "$TEMPORAL_ADDRESS" >/dev/null 2>&1; then
   echo "Temporal namespace 'default' already exists."
 else
-  temporal operator namespace create --namespace default --retention 7d
+  temporal operator namespace create --namespace default --retention 7d --address "$TEMPORAL_ADDRESS"
 fi
 
 # Registration may take several seconds to become visible to clients.
