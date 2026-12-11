@@ -8,20 +8,27 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?Set POSTGRES_SUPERUSER_PASSWORD in .env}
       POSTGRES_DB: postgres
       IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env}
+      IDENTITY_MIGRATOR_PASSWORD: ${IDENTITY_MIGRATOR_PASSWORD:?Set IDENTITY_MIGRATOR_PASSWORD in .env}
       ORGANIZATION_DB_PASSWORD: ${ORGANIZATION_DB_PASSWORD:?Set ORGANIZATION_DB_PASSWORD in .env}
+      ORGANIZATION_MIGRATOR_PASSWORD: ${ORGANIZATION_MIGRATOR_PASSWORD:?Set ORGANIZATION_MIGRATOR_PASSWORD in .env}
       ACCESS_DB_PASSWORD: ${ACCESS_DB_PASSWORD:?Set ACCESS_DB_PASSWORD in .env}
+      ACCESS_MIGRATOR_PASSWORD: ${ACCESS_MIGRATOR_PASSWORD:?Set ACCESS_MIGRATOR_PASSWORD in .env}
+      TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:?Set TEMPORAL_DB_PASSWORD in .env}
+      TEMPORAL_MIGRATOR_PASSWORD: ${TEMPORAL_MIGRATOR_PASSWORD:?Set TEMPORAL_MIGRATOR_PASSWORD in .env}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
       - ../postgres/init-databases.sh:/docker-entrypoint-initdb.d/10-init-databases.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$${POSTGRES_USER} -d postgres"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$${POSTGRES_USER}\" -d \"$$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 3s
       retries: 20
+      start_period: 10s
+
   nats:
-    image: ${NATS_IMAGE:-nats:2.15.3}
+    image: ${NATS_IMAGE:-nats:2.15.3-alpine}
     restart: unless-stopped
     command: ["--jetstream", "--store_dir", "/data", "--http_port", "8222"]
     ports:
@@ -30,10 +37,73 @@ services:
     volumes:
       - nats_data:/data
     healthcheck:
-      test: ["CMD", "nats-server", "--signal", "ldm"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 5s
+
+  temporal-schema:
+    image: ${TEMPORAL_ADMIN_TOOLS_IMAGE:-temporalio/admin-tools:1.32.3}
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_SEEDS: postgres
+      DB_PORT: "5432"
+      POSTGRES_USER: temporal_migrator
+      SQL_PASSWORD: ${TEMPORAL_MIGRATOR_PASSWORD:?Set TEMPORAL_MIGRATOR_PASSWORD in .env}
+    volumes:
+      - ../temporal/setup-schema.sh:/scripts/setup-schema.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/setup-schema.sh"]
+
+  temporal:
+    image: ${TEMPORAL_SERVER_IMAGE:-temporalio/server:1.32.3}
+    restart: unless-stopped
+    depends_on:
+      temporal-schema:
+        condition: service_completed_successfully
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_USER: temporal_app
+      POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:?Set TEMPORAL_DB_PASSWORD in .env}
+      POSTGRES_SEEDS: postgres
+      BIND_ON_IP: 0.0.0.0
+    ports:
+      - "127.0.0.1:7233:7233"
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "7233"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  temporal-ui:
+    image: ${TEMPORAL_UI_IMAGE:-temporalio/ui:2.60.1}
+    restart: unless-stopped
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  workflow-worker:
+    build:
+      context: ../..
+      dockerfile: services/workflow-worker/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      RUST_LOG: info
+
 volumes:
   postgres_data:
   nats_data:
