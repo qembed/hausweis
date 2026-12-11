@@ -46,7 +46,7 @@ Temporal отвечает за:
 2. Rust SDK `1.4.0` — GA и закреплён точной версией для всех SDK crates в Cargo workspace.
 3. Локальный Compose использует поддерживаемый `temporalio/server`; deprecated `temporalio/auto-setup` не используется.
 4. Отдельный deployable `workflow-worker` регистрирует детерминированный infrastructure probe workflow; CLI starter запускает его и проверяет end-to-end результат. Compose также идемпотентно регистрирует `default` namespace до старта worker.
-5. Первый бизнес-workflow определяется вместе с владельцем доменного сценария. Activities вызывают доменные API/ports и идемпотентны.
+5. Temporal Server, persistence, UI и Rust Worker входят в начальный deployable baseline и запускаются в локальном Compose с первого дня. Первым бизнес-workflow становится приглашение исполнителя: оно стартует из события Outbox/NATS, ожидает принятия/отклонения через Signal, а Activities вызывают Organization и Access Control API. Activities идемпотентны; доменные сервисы остаются владельцами состояния приглашения, membership и role binding.
 6. Покрыть workflows/activities integration tests, retry, duplicate delivery, cancellation и recovery.
 7. До production зафиксировать operational SLO, persistence sizing, backup/restore и security model.
 
@@ -62,7 +62,7 @@ Temporal отвечает за:
 - появляется отдельная stateful инфраструктурная система;
 - нужны эксплуатация persistence, backup/restore, upgrades и мониторинг;
 - workflow и activities требуют дисциплины детерминизма и идемпотентности;
-- Rust SDK и выбранная версия сервера должны быть проверены на совместимость до фиксации зависимостей.
+- Rust SDK 1.4.0 опубликован 2026-12-07 и является GA; версии SDK crates зафиксированы точно. Совместимость SDK/server и schema tool проверяется CI и integration smoke test при каждом обновлении.
 
 ## Не входит в решение
 
