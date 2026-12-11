@@ -37,6 +37,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://identity_app:${IDENTITY_DB_PASSWORD}@postgres:5432/identity_db
+      MIGRATOR_DATABASE_URL: postgres://identity_migrator:${IDENTITY_MIGRATOR_PASSWORD}@postgres:5432/identity_db
       HTTP_ADDR: 0.0.0.0:8080
       GRPC_ADDR: 0.0.0.0:9090
       RUST_LOG: info
@@ -55,6 +56,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://organization_app:${ORGANIZATION_DB_PASSWORD}@postgres:5432/organization_db
+      MIGRATOR_DATABASE_URL: postgres://organization_migrator:${ORGANIZATION_MIGRATOR_PASSWORD}@postgres:5432/organization_db
       HTTP_ADDR: 0.0.0.0:8080
       GRPC_ADDR: 0.0.0.0:9090
       RUST_LOG: info
@@ -73,6 +75,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://access_app:${ACCESS_DB_PASSWORD}@postgres:5432/access_db
+      MIGRATOR_DATABASE_URL: postgres://access_migrator:${ACCESS_MIGRATOR_PASSWORD}@postgres:5432/access_db
       HTTP_ADDR: 0.0.0.0:8080
       GRPC_ADDR: 0.0.0.0:9090
       RUST_LOG: info
