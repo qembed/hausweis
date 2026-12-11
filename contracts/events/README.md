@@ -1,6 +1,6 @@
 # Domain event contracts
 
-All domain events published through NATS JetStream use the canonical envelope in [event-envelope.v1.schema.json](./event-envelope.v1.schema.json).
+All domain events published through NATS JetStream use the canonical envelope in [event-envelope.v1.schema.json](./event-envelope.v1.schema.json). NATS subjects use `hausweis.<event_type>.v<event_version>` (for example `hausweis.organization.membership.activated.v1`); the envelope's `event_type` itself never embeds the version suffix.
 
 ## Rules
 
