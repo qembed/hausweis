@@ -1,7 +1,7 @@
 use axum::{Json, Router, routing::get};
 use hausweis_rpc::hausweis::infrastructure::v1::{
-    CheckReadinessRequest, CheckReadinessResponse, GetRuntimeInfoRequest,
-    GetRuntimeInfoResponse, runtime_service_server::RuntimeService as RuntimeServiceTrait,
+    CheckReadinessRequest, CheckReadinessResponse, GetRuntimeInfoRequest, GetRuntimeInfoResponse,
+    runtime_service_server::RuntimeService as RuntimeServiceTrait,
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, postgres::PgPoolOptions};
