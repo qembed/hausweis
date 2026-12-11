@@ -39,7 +39,12 @@ jobs:
       - name: Show pinned toolchain
         run: rustup show active-toolchain
       - name: Install native build tools
-        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libprotobuf-dev pkg-config
+        run: |
+          rustup target add wasm32-unknown-unknown
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler libprotobuf-dev pkg-config
+      - name: Check shared Protobuf crate for WASM
+        run: cargo check --locked -p hausweis-proto --target wasm32-unknown-unknown
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy

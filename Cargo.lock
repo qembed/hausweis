@@ -892,13 +892,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "hausweis-proto"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "prost-build",
+ "prost-types",
+]
+
+[[package]]
+name = "hausweis-rpc"
+version = "0.1.0"
+dependencies = [
+ "hausweis-proto",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+]
+
+[[package]]
 name = "hausweis-service-template"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "hausweis-rpc",
  "serde_json",
  "sqlx",
  "tokio",
+ "tonic",
  "tracing",
  "tracing-subscriber",
 ]

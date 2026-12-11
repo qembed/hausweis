@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package hausweis.infrastructure.v1;
+
+// RuntimeService exposes private operational information to trusted services.
+service RuntimeService {
+  // Returns the build identity of this deployable.
+  rpc GetRuntimeInfo(GetRuntimeInfoRequest) returns (GetRuntimeInfoResponse);
+  // Reports whether this process can accept internal requests.
+  rpc CheckReadiness(CheckReadinessRequest) returns (CheckReadinessResponse);
+}
+
+message GetRuntimeInfoRequest {}
+
+message GetRuntimeInfoResponse {
+  string service_name = 1;
+  string version = 2;
+  string build_revision = 3;
+}
+
+message CheckReadinessRequest {}
+
+message CheckReadinessResponse {
+  bool ready = 1;
+  string message = 2;
+}
