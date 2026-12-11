@@ -10,3 +10,14 @@ if temporal operator namespace describe --namespace default >/dev/null 2>&1; the
 else
   temporal operator namespace create --namespace default --retention 7d
 fi
+
+# Registration may take several seconds to become visible to clients.
+attempt=0
+until temporal operator namespace describe --namespace default >/dev/null 2>&1; do
+  attempt=$((attempt + 1))
+  if [ "$attempt" -ge 30 ]; then
+    echo "Temporal namespace 'default' did not become ready in time." >&2
+    exit 1
+  fi
+  sleep 1
+done
