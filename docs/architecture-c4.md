@@ -179,12 +179,14 @@ sequenceDiagram
   participant N as NATS
   participant ORG as Organization
   User->>SPA: Регистрация
-  SPA->>ID: POST /api/v1/identity/registrations
+  SPA->>GW: WebSocket ClientFrame: Register
+  GW->>ID: gRPC Register
   ID->>ID: Validate + hash + persist
   ID->>N: identity.user.registered via outbox
   ID-->>SPA: Registration result
   User->>SPA: Создать компанию/ИП
-  SPA->>ORG: POST /api/v1/organizations
+  SPA->>GW: WebSocket ClientFrame: CreateOrganization
+  GW->>ORG: gRPC CreateOrganization
   ORG->>ORG: Organization + owner membership
   ORG->>N: organization.created via outbox
   ORG-->>SPA: Organization summary
@@ -242,30 +244,22 @@ sequenceDiagram
 
 ## 7. Межсервисные контракты
 
-### HTTP
-- Public prefix: /api/v1.
-- REST/JSON + OpenAPI; UTC RFC 3339; UUID/ULID как строки.
-- Стабильный error envelope: code, safe message, request_id, optional field errors.
-- Cursor pagination для растущих списков.
-- Idempotency-Key для повторяемых команд.
-- Internal API доступны только в private network и требуют service identity.
+### Protobuf и транспорт
+- Единый источник внутренних контрактов: proto/**/*.proto, с package major version.
+- Frontend ↔ Gateway/Realtime: WebSocket binary frames + Protobuf envelope.
+- Gateway ↔ backend services: gRPC + Protobuf; внутренний REST/JSON не используется.
+- NATS JetStream: Protobuf EventEnvelope и типизированные Protobuf payload messages.
+- JSON/OpenAPI допускаются только на внешних интеграционных границах, если этого требует провайдер.
+- Rust-код генерируется из общих .proto для backend и WASM; generated code не редактируется вручную.
 
-### Event envelope
-~~~json
-{
-  "event_id": "uuid",
-  "event_type": "organization.membership.activated",
-  "event_version": 1,
-  "occurred_at": "2026-12-11T00:00:00Z",
-  "producer": "organization-service",
-  "tenant_id": "uuid-or-null",
-  "subject": { "type": "membership", "id": "uuid" },
-  "correlation_id": "uuid",
-  "causation_id": "uuid-or-null",
-  "payload": {}
-}
-~~~
-События — факты в прошедшем времени, не команды и не дампы ORM. Outbox фиксируется в одной транзакции с изменением доменных данных. Consumer дедуплицирует по event_id, использует bounded retries и quarantine/DLQ. Breaking schema change — новая версия события.
+### WebSocket envelope
+hausweis.transport.v1.ClientFrame / ServerFrame: message_id, request_id, correlation_id, message_type, protocol_version, payload. Одна binary frame содержит одно envelope. Handshake/authentication, heartbeat, reconnect/resume, multiplexing, cancellation, payload limits и backpressure являются частью transport specification.
+
+### NATS event envelope
+hausweis.events.v1.EventEnvelope: event_id, event_type, event_version, occurred_at, producer, tenant_id, subject_type, subject_id, correlation_id, causation_id, traceparent, payload. Outbox фиксируется в одной транзакции с доменным изменением; consumers дедуплицируют по event_id, применяют bounded retries и quarantine/DLQ.
+
+### Совместимость
+Buf lint и wire-compatibility checks обязательны в CI. Номера полей не переиспользуются; удалённые номера/имена резервируются. Temporal service protocol остаётся собственным протоколом Temporal; бизнес Workflow/Activity payloads — отдельные типизированные и версионируемые Protobuf messages с учётом replay истории.
 
 ## 8. Data ownership
 
