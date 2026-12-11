@@ -13,13 +13,14 @@ docker compose --env-file .env --env-file infrastructure/versions.env -f infrast
 ```
 
 Endpoints bound to localhost:
-- PostgreSQL: `127.0.0.1:5432`
+- Business PostgreSQL 18.7: `127.0.0.1:5432`
+- Temporal PostgreSQL 16.16: private Compose network only; not published to host
 - NATS client: `127.0.0.1:4222`
 - NATS monitoring: `http://127.0.0.1:8222/healthz`
 - Temporal gRPC: `127.0.0.1:7233`
 - Temporal UI: `http://127.0.0.1:8080`
 
-PostgreSQL initialization creates isolated databases and roles for Identity, Organization, Access Control and Temporal. Runtime roles have DML permissions only; migration roles own their databases. Temporal core and visibility schemas are installed by a version-matched `temporalio/admin-tools` one-shot container.
+Business PostgreSQL 18.7 initializes isolated databases for Identity, Organization and Access Control. Temporal runs on a separate PostgreSQL 16.16 cluster because that major is included in Temporal's published tested-version matrix; its core and visibility databases are initialized independently. Runtime roles have DML permissions only; migration roles own their databases. Temporal core and visibility schemas are installed by a version-matched `temporalio/admin-tools` one-shot container.
 
 **Destructive reset:** initialization scripts run only for an empty volume. To recreate local databases and JetStream state from scratch:
 
