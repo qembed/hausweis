@@ -1,0 +1,10 @@
+use std::{env, error::Error};
+use hausweis_service_runtime::run;
+use sqlx::postgres::PgPoolOptions;
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
+    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"))).json().init();
+    let pool = PgPoolOptions::new().max_connections(10).connect(&env::var("DATABASE_URL")?).await?;
+    hausweis_organization_service::migrate(&pool).await?;
+    run("organization-service", pool, &env::var("HTTP_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into()), &env::var("GRPC_ADDR").unwrap_or_else(|_| "0.0.0.0:9090".into())).await
+}
