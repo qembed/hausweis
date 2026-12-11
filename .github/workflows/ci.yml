@@ -20,6 +20,7 @@ jobs:
       identity: ${{ steps.filter.outputs.identity }}
       platform: ${{ steps.filter.outputs.platform }}
       passport: ${{ steps.filter.outputs.passport }}
+      passport_service: ${{ steps.filter.outputs.passport_service }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,6 +37,18 @@ jobs:
               - 'crates/hausweis-service-runtime/**'
               - 'infrastructure/compose/docker-compose.yml'
               - '.env.example'
+            passport_service:
+              - 'services/house-passport-service/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'crates/hausweis-auth-context/**'
+              - 'crates/hausweis-service-runtime/**'
+              - 'crates/hausweis-proto/**'
+              - 'infrastructure/compose/docker-compose.yml'
+              - 'infrastructure/postgres/init-databases.sh'
+              - 'infrastructure/nginx/nginx.conf'
+              - '.env.example'
+              - '.github/workflows/ci.yml'
             passport:
               - 'proto/hausweis/passport/**'
               - 'crates/hausweis-proto/build.rs'
@@ -240,3 +253,50 @@ jobs:
       - name: Collect Identity logs on failure
         if: failure()
         run: docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml -f /tmp/identity-ci.override.yml logs --no-color postgres identity-service
+  passport-service-rust:
+    needs: changes
+    if: needs.changes.outputs.passport_service == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native build tools
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libprotobuf-dev pkg-config
+      - name: Check House Passport service
+        run: cargo check -p hausweis-house-passport-service
+      - name: Format House Passport service
+        run: cargo fmt --package hausweis-house-passport-service -- --check
+      - name: Clippy House Passport service
+        run: cargo clippy -p hausweis-house-passport-service --all-targets -- -D warnings
+      - name: Test House Passport service
+        run: cargo test -p hausweis-house-passport-service --all-targets
+
+  passport-service-compose:
+    needs: changes
+    if: needs.changes.outputs.passport_service == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare local Compose environment
+        run: |
+          cp .env.example .env
+          openssl genpkey -algorithm ED25519 -out /tmp/identity-ed25519.pem
+          openssl pkcs8 -topk8 -nocrypt -in /tmp/identity-ed25519.pem -outform DER -out /tmp/identity-ed25519.pk8
+          PUBLIC_KEY="$(openssl pkey -in /tmp/identity-ed25519.pem -pubout -outform DER | tail -c 32 | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+          sed -i "s|/absolute/path/to/identity-ed25519.pk8|/tmp/identity-ed25519.pk8|" .env
+          JWKS="{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"kid\":\"hausweis-local-1\",\"x\":\"$PUBLIC_KEY\"}]}"
+          sed -i "s|replace-with-matching-public-jwks-json|$JWKS|" .env
+      - name: Validate Compose configuration
+        run: docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml config --quiet
+      - name: Build and boot only PostgreSQL and House Passport
+        timeout-minutes: 10
+        run: |
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml up -d --build postgres house-passport-service
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml exec -T postgres sh -ec '
+            PGPASSWORD="$HOUSE_PASSPORT_DB_PASSWORD" psql -h 127.0.0.1 -U house_passport_app -d house_passport_db -c "SELECT 1 FROM house_passports LIMIT 0" >/dev/null
+            PGPASSWORD="$HOUSE_PASSPORT_DB_PASSWORD" psql -h 127.0.0.1 -U house_passport_app -d house_passport_db -c "SELECT 1 FROM outbox_events LIMIT 0" >/dev/null
+            if PGPASSWORD="$HOUSE_PASSPORT_DB_PASSWORD" psql -h 127.0.0.1 -U house_passport_app -d identity_db -c "SELECT 1" >/dev/null 2>&1; then exit 1; fi
+          '
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml down -v
+      - name: Collect House Passport logs on failure
+        if: failure()
+        run: docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml logs --no-color postgres house-passport-service
