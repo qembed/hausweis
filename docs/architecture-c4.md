@@ -178,12 +178,12 @@ sequenceDiagram
   User->>SPA: Регистрация
   SPA->>ID: POST /api/v1/identity/registrations
   ID->>ID: Validate + hash + persist
-  ID->>N: identity.user.registered.v1 via outbox
+  ID->>N: identity.user.registered via outbox
   ID-->>SPA: Registration result
   User->>SPA: Создать компанию/ИП
   SPA->>ORG: POST /api/v1/organizations
   ORG->>ORG: Organization + owner membership
-  ORG->>N: organization.created.v1 via outbox
+  ORG->>N: organization.created via outbox
   ORG-->>SPA: Organization summary
 ~~~
 
@@ -199,13 +199,13 @@ sequenceDiagram
   participant ACL as Access Control
   Admin->>ORG: Создать приглашение
   ORG->>ORG: Pending invitation + Outbox
-  ORG->>N: organization.invitation.created.v1
+  ORG->>N: organization.invitation.created
   N-->>TW: Event delivered
   TW->>T: Start InvitationWorkflow (stable workflow_id)
   T-->>TW: Workflow accepted
   ORG-->>Employee: Email / invite link
   Employee->>ORG: Принять приглашение
-  ORG->>N: organization.invitation.accepted.v1 via Outbox
+  ORG->>N: organization.invitation.accepted via Outbox
   N-->>TW: Event delivered
   TW->>T: Signal InvitationWorkflow
   T->>TW: Schedule next Activity
