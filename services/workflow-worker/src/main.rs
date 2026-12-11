@@ -1,36 +1,11 @@
-use std::{error::Error, time::Duration};
+use std::error::Error;
 
 use temporalio_client::{
     Client, ClientOptions, Connection,
     envconfig::LoadClientConfigProfileOptions,
 };
-use temporalio_macros::{workflow, workflow_methods};
-use temporalio_sdk::{
-    Runtime, Worker, WorkerOptions, WorkflowContext, WorkflowContextView, WorkflowResult,
-};
-
-/// Infrastructure smoke workflow. Product workflows are added with their owning
-/// domain services; this type verifies the complete worker/server execution path.
-#[workflow]
-pub struct PlatformProbeWorkflow {
-    message: String,
-}
-
-#[workflow_methods]
-impl PlatformProbeWorkflow {
-    #[init]
-    fn new(_ctx: &WorkflowContextView, message: String) -> Self {
-        Self { message }
-    }
-
-    #[run]
-    async fn run(ctx: &mut WorkflowContext<Self>) -> WorkflowResult<String> {
-        let message = ctx.state(|state| state.message.clone());
-        // Workflow timers are deterministic and persisted by Temporal.
-        ctx.timer(Duration::from_secs(1)).await;
-        Ok(format!("workflow-worker-ready:{message}"))
-    }
-}
+use temporalio_sdk::{Runtime, Worker, WorkerOptions};
+use hausweis_workflow_worker::PlatformProbeWorkflow;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
