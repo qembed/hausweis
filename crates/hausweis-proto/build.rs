@@ -14,7 +14,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     let mut config = prost_build::Config::new();
-    config.extern_path(".google.protobuf", "::prost_types");
     config.compile_protos(&protos, &[proto_root])?;
 
     Ok(())
