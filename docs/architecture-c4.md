@@ -114,7 +114,7 @@ flowchart TB
   HP -. telemetry .-> OTEL
 ~~~
 
-Схема — целевая карта. MVP deployment set: Identity, Organization, Access Control, Gateway, PostgreSQL, NATS, Temporal Server, Temporal Workflow Worker и telemetry. Organization и Access Control остаются отдельными deployable-сервисами с собственными БД. Temporal persistence (temporal и temporal_visibility) изолирована от бизнес-БД. House Passport добавляется следующим продуктовым сервисом. Остальные домены вводятся по мере появления сквозных сценариев.
+Схема — целевая карта. MVP deployment set: Identity, Organization, Access Control, Gateway, PostgreSQL, NATS, Temporal Server и Temporal Workflow Worker; structured stdout logs и health endpoints обязательны, OpenTelemetry Collector/Prometheus/Grafana подключаются отдельным observability backlog. Organization и Access Control остаются отдельными deployable-сервисами с собственными БД. Temporal persistence (temporal и temporal_visibility) изолирована от бизнес-БД. House Passport добавляется следующим продуктовым сервисом. Остальные домены вводятся по мере появления сквозных сценариев.
 
 ## 4. MVP deployables и ответственность
 
