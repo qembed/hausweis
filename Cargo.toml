@@ -3,8 +3,12 @@ resolver = "3"
 members = [
     "crates/hausweis-proto",
     "crates/hausweis-rpc",
+    "crates/hausweis-service-runtime",
     "services/workflow-worker",
     "services/service-template",
+    "services/identity-service",
+    "services/organization-service",
+    "services/access-control-service",
 ]
 
 [workspace.package]
@@ -22,18 +26,12 @@ serde_json = "=1.0.157"
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", features = ["env-filter", "json"] }
 uuid = { version = "=1.29.3", features = ["v4", "serde"] }
-
-# Protobuf runtime shared by native backend and WASM consumers.
 prost = "=0.14.6"
 prost-types = "=0.14.6"
 prost-build = "=0.14.6"
-
-# Tonic is backend-only; do not add it to the WASM dependency graph.
 tonic = { version = "=0.14.10", features = ["transport"] }
 tonic-prost = "=0.14.10"
 tonic-prost-build = "=0.14.10"
-
-# Temporal Rust SDK is GA; pin all SDK crates to the latest verified stable release 1.4.0.
 temporalio-sdk = "=1.4.0"
 temporalio-client = "=1.4.0"
 temporalio-common = "=1.4.0"
