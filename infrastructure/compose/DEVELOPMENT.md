@@ -1,5 +1,7 @@
 # Local infrastructure
 
+Prerequisites: Docker Engine and Docker Compose v2.24.0 or newer (recommended CLI release: 5.7.0).
+
 From repository root:
 
 ```bash
