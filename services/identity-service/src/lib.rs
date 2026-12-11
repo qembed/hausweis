@@ -191,12 +191,12 @@ impl IdentityServiceImpl {
         enqueue_outbox(&mut tx, "identity.account.registered", outbox_payload(&user_id.to_string(), &email, &display_name, "", 0)).await?;
         enqueue_outbox(&mut tx, "identity.email_verification.requested", outbox_payload(&user_id.to_string(), &email, &display_name, &verification_token, expires_at)).await?;
         tx.commit().await.map_err(|e| internal_db_error(e, "register commit"))?;
-        Ok(Response::ok(RegisterResponse {
+        Response::ok(RegisterResponse {
             user_id: user_id.to_string(),
             account_status: AccountStatus::ACCOUNT_STATUS_PENDING_VERIFICATION.into(),
             created_at: Some(Timestamp::from_unix_secs(created_at as i64)).into(),
             ..Default::default()
-        }))
+        })
     }
 
     async fn login(&self, email: String, password: String) -> ServiceResult<LoginResponse> {
@@ -223,10 +223,10 @@ impl IdentityServiceImpl {
         sqlx::query("INSERT INTO sessions (id,user_id,refresh_token_hash,expires_at) VALUES ($1,$2,$3,now() + make_interval(days => $4::int))")
             .bind(session_id).bind(user_id).bind(token_hash(&refresh_token)).bind(REFRESH_TOKEN_TTL_DAYS)
             .execute(&self.pool).await.map_err(|e| internal_db_error(e, "login create session"))?;
-        Ok(Response::ok(LoginResponse {
+        Response::ok(LoginResponse {
             user_id: user_id.to_string(), access_token, refresh_token,
             access_token_expires_at: Some(access_token_expires_at).into(), ..Default::default()
-        }))
+        })
     }
 
     async fn refresh(&self, refresh_token: String) -> ServiceResult<RefreshSessionResponse> {
@@ -266,18 +266,18 @@ impl IdentityServiceImpl {
             .bind(old_id).bind(new_id).execute(&mut *tx).await.map_err(|e| internal_db_error(e, "refresh rotate old session"))?;
         let (access_token, access_token_expires_at) = access_token(&user_id.to_string(), &new_id.to_string())?;
         tx.commit().await.map_err(|e| internal_db_error(e, "refresh commit"))?;
-        Ok(Response::ok(RefreshSessionResponse {
+        Response::ok(RefreshSessionResponse {
             access_token, refresh_token: new_refresh,
-            access_token_expires_at: Some(access_token_expires_at), ..Default::default()
-        }))
+            access_token_expires_at: Some(access_token_expires_at).into(), ..Default::default()
+        })
     }
 
     async fn logout(&self, refresh_token: String) -> ServiceResult<LogoutResponse> {
-        if refresh_token.is_empty() || refresh_token.len() > 256 { return Ok(Response::ok(LogoutResponse { revoked: false, ..Default::default() })); }
+        if refresh_token.is_empty() || refresh_token.len() > 256 { return Response::ok(LogoutResponse { revoked: false, ..Default::default() }); }
         let result = sqlx::query("UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE refresh_token_hash=$1 AND revoked_at IS NULL")
             .bind(token_hash(&refresh_token)).execute(&self.pool).await
             .map_err(|e| internal_db_error(e, "logout"))?;
-        Ok(Response::ok(LogoutResponse { revoked: result.rows_affected() > 0, ..Default::default() }))
+        Response::ok(LogoutResponse { revoked: result.rows_affected() > 0, ..Default::default() })
     }
 
     async fn verify_email(&self, token: String) -> ServiceResult<VerifyEmailResponse> {
@@ -296,13 +296,13 @@ impl IdentityServiceImpl {
         }
         enqueue_outbox(&mut tx, "identity.account.activated", outbox_payload(&user_id.to_string(), "", "", "", now_unix())).await?;
         tx.commit().await.map_err(|e| internal_db_error(e, "verify email commit"))?;
-        Ok(Response::ok(VerifyEmailResponse { verified: true, ..Default::default() }))
+        Response::ok(VerifyEmailResponse { verified: true, ..Default::default() })
     }
 
     async fn request_password_reset(&self, email: String) -> ServiceResult<RequestPasswordResetResponse> {
         let normalized = email.trim().to_lowercase();
         if !validate_email(&normalized) {
-            return Ok(Response::ok(RequestPasswordResetResponse { accepted: true, ..Default::default() }));
+            return Response::ok(RequestPasswordResetResponse { accepted: true, ..Default::default() });
         }
         let row = sqlx::query("SELECT id,email,display_name FROM accounts WHERE email_normalized=$1 AND status=2")
             .bind(&normalized).fetch_optional(&self.pool).await.map_err(|e| internal_db_error(e, "password reset lookup"))?;
@@ -321,7 +321,7 @@ impl IdentityServiceImpl {
             enqueue_outbox(&mut tx, "identity.password_reset.requested", outbox_payload(&user_id.to_string(), &recipient, &display_name, &token, expires_at)).await?;
             tx.commit().await.map_err(|e| internal_db_error(e, "password reset commit"))?;
         }
-        Ok(Response::ok(RequestPasswordResetResponse { accepted: true, ..Default::default() }))
+        Response::ok(RequestPasswordResetResponse { accepted: true, ..Default::default() })
     }
 
     async fn reset_password(&self, token: String, new_password: String) -> ServiceResult<ResetPasswordResponse> {
@@ -345,7 +345,7 @@ impl IdentityServiceImpl {
         sqlx::query("UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1").bind(user_id).execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "reset revoke sessions"))?;
         tx.commit().await.map_err(|e| internal_db_error(e, "reset password commit"))?;
-        Ok(Response::ok(ResetPasswordResponse { reset: true, ..Default::default() }))
+        Response::ok(ResetPasswordResponse { reset: true, ..Default::default() })
     }
 }
 
