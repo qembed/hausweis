@@ -7,14 +7,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         "../../proto/hausweis/transport/v1/websocket.proto",
         "../../proto/hausweis/infrastructure/v1/runtime_service.proto",
         "../../proto/hausweis/identity/v1/identity_service.proto",
+        "../../proto/hausweis/organization/v1/organization_service.proto",
+        "../../proto/hausweis/access/v1/access_control_service.proto",
     ];
-
-    for proto in protos {
-        println!("cargo:rerun-if-changed={proto}");
-    }
-
+    for proto in protos { println!("cargo:rerun-if-changed={proto}"); }
     let mut config = prost_build::Config::new();
     config.compile_protos(&protos, &[proto_root])?;
-
     Ok(())
 }
