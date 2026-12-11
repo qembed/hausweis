@@ -2,7 +2,8 @@ use axum::{Json, Router, routing::get};
 use hausweis_rpc::{
     hausweis::infrastructure::v1::runtime_service_server::RuntimeService as RuntimeServiceTrait,
     proto::hausweis::infrastructure::v1::{
-        CheckReadinessRequest, CheckReadinessResponse, GetRuntimeInfoRequest, GetRuntimeInfoResponse,
+        CheckReadinessRequest, CheckReadinessResponse, GetRuntimeInfoRequest,
+        GetRuntimeInfoResponse,
     },
 };
 use serde_json::{Value, json};
