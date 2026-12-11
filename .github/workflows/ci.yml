@@ -48,6 +48,12 @@ jobs:
           sudo apt-get install -y protobuf-compiler libprotobuf-dev pkg-config
       - name: Check shared Protobuf crate for WASM
         run: cargo check -p hausweis-proto --target wasm32-unknown-unknown
+      - name: Export resolved Cargo lockfile for PR update
+        if: always()
+        run: |
+          echo "BEGIN_RESOLVED_CARGO_LOCK"
+          cat Cargo.lock
+          echo "END_RESOLVED_CARGO_LOCK"
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
