@@ -125,7 +125,10 @@ flowchart TB
 | access-control-service | Permission catalog, scoped role bindings, delegation policies | access_db |
 | api-gateway | TLS, routing, rate limits, request IDs | Нет бизнес-БД |
 | nats | Durable event transport | JetStream storage |
-| postgres | Один кластер, отдельные БД и роли | Разделённые DB |
+| postgres-business | PostgreSQL 18.7 cluster для Identity, Organization и ACL | Отдельные business DB |
+| temporal-postgres | PostgreSQL 16.16 cluster для Temporal persistence | temporal, temporal_visibility |
+| temporal-server | Durable workflow execution, timers, history, visibility | temporal-postgres |
+| workflow-worker | Rust SDK worker, Activities и Workflows | Нет бизнес-БД |
 | customer-spa | Клиентский опыт | Нет авторитетных бизнес-данных |
 | contractor-spa | Компания и сотрудники | Нет авторитетных бизнес-данных |
 | global-admin-spa | Модерация платформы | Нет авторитетных бизнес-данных |
