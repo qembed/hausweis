@@ -21,6 +21,7 @@ repository = "https://github.com/qembed/hausweis"
 [workspace.dependencies]
 base64 = "=0.22.1"
 ring = "=0.17.14"
+argon2 = "=0.5.3"
 axum = "=0.8.9"
 tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread", "signal", "time", "net"] }
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "chrono", "migrate", "macros"] }
