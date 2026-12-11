@@ -33,11 +33,9 @@ jobs:
               - 'Cargo.lock'
               - 'services/identity-service/**'
               - 'proto/hausweis/identity/**'
-              - 'crates/hausweis-proto/**'
               - 'crates/hausweis-service-runtime/**'
               - 'infrastructure/compose/docker-compose.yml'
               - '.env.example'
-              - '.github/workflows/ci.yml'
             passport:
               - 'proto/hausweis/passport/**'
               - 'crates/hausweis-proto/build.rs'
