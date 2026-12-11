@@ -9,14 +9,14 @@ license = "UNLICENSED"
 repository = "https://github.com/qembed/hausweis"
 
 [workspace.dependencies]
-axum = "0.8"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "migrate", "macros"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-uuid = { version = "1", features = ["v4", "serde"] }
+axum = "=0.8.9"
+tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread", "signal", "time"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "migrate", "macros"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.157"
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", features = ["env-filter", "json"] }
+uuid = { version = "=1.29.3", features = ["v4", "serde"] }
 
 # Temporal Rust SDK is GA; pin all SDK crates to the latest verified stable release 1.4.0.
 temporalio-sdk = "=1.4.0"
@@ -24,4 +24,4 @@ temporalio-client = "=1.4.0"
 temporalio-common = "=1.4.0"
 temporalio-macros = "=1.4.0"
 temporalio-workflow = "=1.4.0"
-futures = "0.3"
+futures = "=0.3.34"
