@@ -1,7 +1,7 @@
 use std::{env, error::Error, sync::Arc};
 
 use connectrpc::Router as ConnectRouter;
-use hausweis_house_passport_service::{migrate, HousePassportServiceImpl};
+use hausweis_house_passport_service::{HousePassportServiceImpl, migrate};
 use hausweis_service_runtime::run_with_routes_and_connect;
 use sqlx::postgres::PgPoolOptions;
 
@@ -26,8 +26,9 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .max_connections(10)
         .connect(&env::var("DATABASE_URL")?)
         .await?;
-    let connect_services = ConnectRouter::new()
-        .add_service(Arc::new(HousePassportServiceImpl::new(application_pool.clone())));
+    let connect_services = ConnectRouter::new().add_service(Arc::new(
+        HousePassportServiceImpl::new(application_pool.clone()),
+    ));
     run_with_routes_and_connect(
         "house-passport-service",
         application_pool,
