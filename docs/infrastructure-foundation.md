@@ -171,6 +171,8 @@ Typed config struct на сервис; никаких scattered env::var. Раз
 | INF-08 | CI | fmt/lint/test/migration/build required |
 | INF-09 | Developer guide | Одна команда start, одна команда stop |
 | INF-10 | ADR | DB isolation, broker, service boundaries, auth reviewed |
+| INF-11 | Grafana dashboards (planned) | Add only after Prometheus metrics and OTel Collector are deployed; provision versioned dashboards |
+| INF-12 | S3-compatible Object Storage (planned) | Private buckets, presigned upload/download, checksum, type/size validation, malware quarantine and lifecycle policy |
 
 ## 9. Порядок выполнения
 
