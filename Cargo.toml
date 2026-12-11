@@ -11,7 +11,7 @@ repository = "https://github.com/qembed/hausweis"
 [workspace.dependencies]
 axum = "=0.8.9"
 tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread", "signal", "time"] }
-sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "migrate", "macros"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "chrono", "migrate", "macros"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.157"
 tracing = "=0.1.44"
