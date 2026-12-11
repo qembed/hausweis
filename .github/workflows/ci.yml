@@ -40,6 +40,11 @@ jobs:
         run: |
           cp .env.example .env
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml config --quiet
+      - name: Boot local infrastructure and execute Temporal workflow
+        run: |
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml up -d --build
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml --profile tools run --rm workflow-probe | grep -q "workflow-worker-ready:compose-smoke"
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml down -v
       - name: Validate shell scripts
         run: |
           bash -n infrastructure/postgres/init-databases.sh
