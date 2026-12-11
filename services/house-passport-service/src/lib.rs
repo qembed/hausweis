@@ -9,7 +9,7 @@ use hausweis_proto::proto::hausweis::passport::v1::{
     ArchivePassportRequest, ArchivePassportResponse, CreatePassportRequest,
     CreatePassportResponse, GetPassportRequest, GetPassportResponse,
     HousePassport, HousePassportOutboxPayload, HousePassportService,
-    ListMyPassportsRequest, ListMyPassportsResponse, PassportStatus,
+    ListMyPassportsRequest, ListMyPassportsResponse, PassportLifecycleStage, PassportStatus,
     UpdatePassportRequest, UpdatePassportResponse,
 };
 use sqlx::{PgPool, Postgres, Row, Transaction};
@@ -97,7 +97,7 @@ impl HousePassportServiceImpl {
         if request.expected_version == 0 {
             return Err(ConnectError::invalid_argument("expected_version is required"));
         }
-        let paths = request.update_mask.as_ref()
+        let paths = request.update_mask.as_option()
             .map(|mask| mask.paths.clone()).unwrap_or_default();
         if paths.is_empty() || paths.iter().any(|p| !matches!(p.as_str(), "display_name" | "country_code" | "location_description")) {
             return Err(ConnectError::invalid_argument("update_mask must contain only display_name, country_code, or location_description"));
@@ -177,7 +177,7 @@ impl HousePassportService for HousePassportServiceImpl {
         self.list(Self::actor(&ctx)?, ListMyPassportsRequest { page_size: request.page_size, page_token: request.page_token.to_string(), ..Default::default() }).await
     }
     async fn update_passport(&self, ctx: RequestContext, request: ServiceRequest<'_, UpdatePassportRequest>) -> ServiceResult<UpdatePassportResponse> {
-        self.update(Self::actor(&ctx)?, UpdatePassportRequest { passport_id: request.passport_id.to_string(), display_name: request.display_name.to_string(), country_code: request.country_code.to_string(), location_description: request.location_description.to_string(), update_mask: request.update_mask.clone(), expected_version: request.expected_version, ..Default::default() }).await
+        self.update(Self::actor(&ctx)?, UpdatePassportRequest { passport_id: request.passport_id.to_string(), display_name: request.display_name.to_string(), country_code: request.country_code.to_string(), location_description: request.location_description.to_string(), update_mask: if request.update_mask.is_set() { Some(buffa_types::google::protobuf::FieldMask { paths: request.update_mask.paths.iter().map(|p| p.to_string()).collect(), ..Default::default() }).into() } else { Default::default() }, expected_version: request.expected_version, ..Default::default() }).await
     }
     async fn archive_passport(&self, ctx: RequestContext, request: ServiceRequest<'_, ArchivePassportRequest>) -> ServiceResult<ArchivePassportResponse> {
         self.archive(Self::actor(&ctx)?, ArchivePassportRequest { passport_id: request.passport_id.to_string(), expected_version: request.expected_version, ..Default::default() }).await
@@ -224,7 +224,7 @@ fn to_proto(row: &sqlx::postgres::PgRow) -> Result<HousePassport, ConnectError> 
         country_code: country_code.trim().to_owned(),
         location_description: row.try_get("location_description").map_err(db_error)?,
         status: if status == 2 { PassportStatus::PASSPORT_STATUS_ARCHIVED } else { PassportStatus::PASSPORT_STATUS_ACTIVE }.into(),
-        lifecycle_stage: stage as i32,
+        lifecycle_stage: match stage { 1 => PassportLifecycleStage::PASSPORT_LIFECYCLE_STAGE_PLANNING, 2 => PassportLifecycleStage::PASSPORT_LIFECYCLE_STAGE_LAND, 3 => PassportLifecycleStage::PASSPORT_LIFECYCLE_STAGE_DESIGN, 4 => PassportLifecycleStage::PASSPORT_LIFECYCLE_STAGE_PERMITTING, 5 => PassportLifecycleStage::PASSPORT_LIFECYCLE_STAGE_PREPARATION, 6 => PassportLifecycleStage::PASSPORT_LIFECYCLE_STAGE_CONSTRUCTION, 7 => PassportLifecycleStage::PASSPORT_LIFECYCLE_STAGE_COMPLETION, 8 => PassportLifecycleStage::PASSPORT_LIFECYCLE_STAGE_COMPLETED, _ => return Err(ConnectError::internal("invalid lifecycle stage in database")) }.into(),
         version: row.try_get::<i64, _>("version").map_err(db_error)? as u64,
         created_at: Some(timestamp(created_at)).into(),
         updated_at: Some(timestamp(updated_at)).into(),
