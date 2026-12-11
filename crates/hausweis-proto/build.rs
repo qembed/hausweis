@@ -1,4 +1,4 @@
-use std::error::Error;
+use std::{error::Error, fs, path::PathBuf};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let proto_root = "../../proto";
@@ -21,6 +21,37 @@ fn main() -> Result<(), Box<dyn Error>> {
         .generate_json(false)
         .include_file("_connectrpc.rs")
         .compile()?;
+
+    // connectrpc-build 0.9.0 emits svc.register(ctx, request) for RPC
+    // dispatch. That collides with its generated IdentityServiceExt::register
+    // router helper when the proto RPC itself is named Register (upstream
+    // issue connectrpc/connect-rust#309; the trait-qualified fix is tracked in
+    // PR #324). Qualify the handler call without changing the Protobuf API.
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR")?);
+    for entry in fs::read_dir(&out_dir)? {
+        let path = entry?.path();
+        let is_identity_connect = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.ends_with("hausweis.identity.v1.identity_service.__connect.rs"));
+        if !is_identity_connect {
+            continue;
+        }
+
+        let source = fs::read_to_string(&path)?;
+        let fixed = source
+            .replace(
+                "svc.register(ctx, sreq)",
+                "<_ as IdentityService>::register(&*svc, ctx, sreq)",
+            )
+            .replace(
+                "svc.register(ctx, req)",
+                "<_ as IdentityService>::register(&*svc, ctx, req)",
+            );
+        if fixed != source {
+            fs::write(path, fixed)?;
+        }
+    }
 
     Ok(())
 }
