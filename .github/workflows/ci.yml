@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install Buf
         uses: bufbuild/buf-setup-action@v1
         with:
@@ -25,9 +27,14 @@ jobs:
         run: |
           buf lint proto
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            buf breaking proto --against ".git#branch=${{ github.base_ref }},subdir=proto"
+            BASE_BRANCH="${{ github.base_ref }}"
           else
-            buf breaking proto --against ".git#branch=main,subdir=proto"
+            BASE_BRANCH="main"
+          fi
+          if git cat-file -e "origin/${BASE_BRANCH}:proto/buf.yaml" 2>/dev/null; then
+            buf breaking proto --against ".git#branch=${BASE_BRANCH},subdir=proto"
+          else
+            echo "No Protobuf module on ${BASE_BRANCH}; initial contract baseline."
           fi
       - name: Show pinned toolchain
         run: rustup show active-toolchain
