@@ -19,6 +19,9 @@
 | [0015](./0015-protobuf-rust-runtime.md) | Rust Protobuf runtime и разделение message/gRPC crates | Принято |
 | [0016](./0016-domain-service-runtime.md) | Независимый runtime доменных сервисов | Принято |
 | [0017](./0017-centrifugo-realtime.md) | Centrifugo + Redis для Realtime fan-out и recovery | Принято |
-| [0018](./0018-connectrpc-buffa.md) | ConnectRPC + Buffa как RPC и Protobuf runtime | Принято |\n| [0019](./0019-nginx-api-gateway.md) | NGINX как официальный API Gateway | Принято |\n| [0020](./0020-auth-context-and-jwks.md) | Общий auth-context и Ed25519 JWKS | Принято |
+| [0018](./0018-connectrpc-buffa.md) | ConnectRPC + Buffa как RPC и Protobuf runtime | Принято |
+| [0019](./0019-nginx-api-gateway.md) | NGINX как официальный API Gateway | Принято |
+| [0020](./0020-auth-context-and-jwks.md) | Общий auth-context и Ed25519 JWKS | Принято |
+| [0021](./0021-customer-owned-house-passport.md) | Клиент-человек владеет паспортом; организации — исполнители услуг | Принято |
 
 Номера ADR стабильны и не переиспользуются. Изменение принятого решения оформляется новым ADR, а не переписыванием истории.
