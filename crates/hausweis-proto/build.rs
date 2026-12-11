@@ -9,6 +9,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "../../proto/hausweis/identity/v1/identity_service.proto",
         "../../proto/hausweis/organization/v1/organization_service.proto",
         "../../proto/hausweis/access/v1/access_control_service.proto",
+        "../../proto/hausweis/passport/v1/passport_service.proto",
     ];
 
     for proto in protos {
