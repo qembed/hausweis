@@ -64,6 +64,11 @@ jobs:
           '
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml --profile tools run --rm workflow-probe | grep -q "workflow-worker-ready:compose-smoke"
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml down -v
+      - name: Collect Compose logs on failure
+        if: failure()
+        run: |
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml ps -a
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml logs --no-color postgres temporal-postgres temporal-schema temporal temporal-namespace nats workflow-worker
       - name: Validate shell scripts
         run: |
           bash -n infrastructure/postgres/init-databases.sh
