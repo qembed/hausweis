@@ -1,0 +1,10 @@
+FROM rust:1.100.1-bookworm AS builder
+WORKDIR /app
+COPY . .
+RUN cargo build --locked --release -p hausweis-identity-service
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /app/target/release/hausweis-identity-service /usr/local/bin/hausweis-identity-service
+USER 10001:10001
+EXPOSE 8080 9090
+ENTRYPOINT ["/usr/local/bin/hausweis-identity-service"]
