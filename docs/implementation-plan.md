@@ -134,7 +134,7 @@ PostgreSQL databases per service · Object Storage · Redis (optional)
 | **Notification** | Email, push и внутренние уведомления, статусы доставки | notifications, delivery_attempts, templates |
 | **Audit** | Журнал значимых действий и административных операций | audit_events, audit_exports |
 
-Это целевая карта, а не требование запустить все сервисы одновременно. Сервис выделяется в самостоятельный deployable тогда, когда для его бизнес-границы согласованы API, владелец данных, события и эксплуатационная ответственность.
+Это целевая карта, а не требование запустить все продуктовые домены одновременно. **Начальный deployable baseline с первого дня:** Identity Service, Organization Service, Access Control Service, API Gateway, NATS JetStream, бизнес PostgreSQL и отдельный Temporal PostgreSQL + Temporal Server + Temporal UI + отдельный Rust Workflow Worker. Organization и Access Control — два самостоятельных процесса, две БД, отдельные runtime/migrator роли, миграции, Docker images и CI. Не объединять их в один deployable. Остальные продуктовые сервисы вводятся вертикальными срезами после согласования API, владельца данных, событий и эксплуатации.
 
 ### 3.3. Владение данными и связи
 
@@ -567,8 +567,9 @@ hausweis/
 **Результат:** согласованный MVP scope, glossary, контекстная диаграмма и список доменных событий.
 
 ### Этап 1. Infrastructure Foundation
-- Создать workspace и шаблон независимого Rust-сервиса.
-- Настроить Docker Compose: PostgreSQL, NATS JetStream, Temporal Server + PostgreSQL persistence + UI + Rust workflow-worker.
+- Создать workspace и шаблон независимого Rust-сервиса; обеспечить отдельные binaries/images для Identity, Organization, Access Control и Workflow Worker.
+- Сохранить Organization и Access Control независимыми deployable-сервисами с собственными БД, runtime/migrator ролями, миграциями и CI.
+- Настроить Docker Compose: бизнес PostgreSQL 18.7, отдельный Temporal PostgreSQL 16.16, NATS JetStream, Temporal Server + schema bootstrap + UI + Rust workflow-worker.
 - Redis не включать без подтверждённого cache/session/rate-limit use case; ACL cache начинается локально в процессах.
 - S3-compatible Object Storage подключить в этапе Document Service/первого upload vertical slice, а не как неиспользуемую обязательную зависимость.
 - Настроить конфигурацию окружений и secrets.
@@ -806,19 +807,21 @@ hausweis/
 
 ## 16. ADR — решения, которые нужно зафиксировать отдельно
 
-- ADR-001: границы микросервисов и критерии выделения нового сервиса.
-- ADR-002: аутентификация, cookies/tokens, refresh rotation и MFA.
-- ADR-003: RBAC + resource-based authorization и формат auth context.
-- ADR-004: PostgreSQL database-per-service и правила миграций.
-- ADR-005: NATS JetStream, naming, retention, retries и DLQ.
-- ADR-006: Transactional Outbox/Inbox и Saga conventions.
-- ADR-007: API versioning и OpenAPI conventions.
-- ADR-008: WebSocket MessagePack protocol и reconnect semantics.
-- ADR-009: Object storage, document versioning и malware scanning.
-- ADR-010: аудит, retention и неизменяемость критичных записей.
-- ADR-011: frontend design system и инженерная визуальная грамматика.
-- ADR-012: deployment, secrets, observability, backup и disaster recovery.
-- ADR-013: Temporal Durable Execution, Rust SDK, workflow/activity boundaries и NATS coexistence.
+- ADR-0001: границы микросервисов и критерии независимого deployable.
+- ADR-0002: JWT authentication и локальная проверка через JWKS/auth-context.
+- ADR-0003: RBAC + resource-based authorization, ACL и policy-versioned cache.
+- ADR-0004: PostgreSQL database-per-service и правила миграций.
+- ADR-0005: NATS JetStream, naming, retention, retries и DLQ.
+- ADR-0006: Transactional Outbox/Inbox и правила NATS/Temporal orchestration.
+- ADR-0007: API versioning и OpenAPI conventions.
+- ADR-0008: WebSocket MessagePack protocol и reconnect semantics.
+- ADR-0009: Object storage, document versioning и malware scanning.
+- ADR-0010: аудит, retention и неизменяемость критичных записей.
+- ADR-0011: frontend Dominator + FRP.
+- ADR-0012: deployment, secrets, observability, backup и disaster recovery.
+- ADR-0013: Temporal Durable Execution, Rust SDK, workflow/activity boundaries и NATS coexistence.
+
+Канонический реестр и статусы решений: `docs/adr/README.md`. Номера ADR в этом плане совпадают с именами файлов; номера не переиспользуются.
 
 ---
 
