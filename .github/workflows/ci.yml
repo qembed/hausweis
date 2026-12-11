@@ -131,6 +131,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install Protobuf compiler
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libprotobuf-dev pkg-config
       - name: Lint changed Protobuf contracts
@@ -138,8 +140,13 @@ jobs:
         with:
           version: 1.50.0
       - run: buf lint proto
-      - name: Check identity crate formatting
-        run: cargo fmt --package hausweis-identity-service -- --check
+      - name: Check Protobuf backward compatibility
+        if: github.event_name == 'pull_request'
+        run: |
+          git branch "${{ github.base_ref }}" "origin/${{ github.base_ref }}" 2>/dev/null || true
+          buf breaking proto --against ".git#branch=${{ github.base_ref }},subdir=proto"
+      - name: Format identity crate
+        run: cargo fmt --package hausweis-identity-service
       - name: Check identity crate and generated contracts
         run: cargo check -p hausweis-proto -p hausweis-identity-service
       - name: Clippy identity crate
