@@ -4,7 +4,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace
 COPY . .
-RUN cargo build --release --bins -p hausweis-workflow-worker
+RUN cargo build --locked --release --bins -p hausweis-workflow-worker
 
 FROM debian:bookworm-slim
 RUN apt-get update \
