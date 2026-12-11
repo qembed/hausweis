@@ -18,7 +18,7 @@ impl PlatformProbeWorkflow {
     }
 
     #[run]
-    async fn run(ctx: &mut WorkflowContext<Self>) -> WorkflowResult<String> {
+    pub async fn run(ctx: &mut WorkflowContext<Self>) -> WorkflowResult<String> {
         let message = ctx.state(|state| state.message.clone());
         // Workflow timers are deterministic and persisted by Temporal.
         ctx.timer(Duration::from_secs(1)).await;
