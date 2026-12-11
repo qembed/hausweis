@@ -30,13 +30,9 @@ jobs:
         with:
           filters: |
             identity:
-              - 'Cargo.toml'
-              - 'Cargo.lock'
               - 'services/identity-service/**'
               - 'proto/hausweis/identity/**'
               - 'crates/hausweis-service-runtime/**'
-              - 'infrastructure/compose/docker-compose.yml'
-              - '.env.example'
             passport_service:
               - 'services/house-passport-service/**'
               - 'Cargo.toml'
@@ -67,10 +63,8 @@ jobs:
               - 'proto/hausweis/infrastructure/**'
               - 'proto/hausweis/organization/**'
               - 'proto/hausweis/access/**'
-              - 'infrastructure/nginx/**'
               - 'infrastructure/centrifugo/**'
               - 'infrastructure/temporal/**'
-              - 'infrastructure/postgres/**'
               - 'infrastructure/versions.env'
 
   rust:
@@ -132,6 +126,10 @@ jobs:
           test "$AUTH_STATUS" = "401"
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml ps --status running centrifugo | grep -q centrifugo
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml exec -T redis redis-cli ping | grep -q PONG
+          for attempt in $(seq 1 45); do
+            if docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml exec -T postgres sh -ec 'PGPASSWORD="$HOUSE_PASSPORT_DB_PASSWORD" psql -h 127.0.0.1 -U house_passport_app -d house_passport_db -c "SELECT 1 FROM house_passports LIMIT 0" >/dev/null' 2>/dev/null; then break; fi
+            sleep 2
+          done
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml exec -T postgres sh -ec '
             PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -c "SELECT 1" >/dev/null
             if PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d access_db -c "SELECT 1" >/dev/null 2>&1; then exit 1; fi
