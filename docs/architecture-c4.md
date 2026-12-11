@@ -60,6 +60,7 @@ flowchart TB
   CON[Construction Service]
   DOC[Document Service]
   RT[Centrifugo<br/>Realtime WebSocket + Protobuf payload]
+  RPW[Realtime Publisher Worker<br/>NATS JetStream → Centrifugo]
   TW[Temporal Workflow Worker<br/>Rust SDK]
   TS[Temporal Server]
   NOT[Notification Service]
@@ -104,7 +105,8 @@ flowchart TB
   PROJ <--> N
   CON <--> N
   DOC <--> N
-  RT <--> N
+  N --> RPW
+  RPW --> RT
   NOT <--> N
   AUD <--> N
   DOC --> S3
@@ -272,7 +274,7 @@ Buf lint и wire-compatibility checks обязательны в CI. Номера
 - Temporal хранит execution history и orchestration state; доменные сущности и бизнес-инварианты остаются в БД сервисов-владельцев. Temporal persistence использует отдельные БД temporal и temporal_visibility.
 - Realtime не хранит connections, subscriptions или delivery offsets в PostgreSQL: активные соединения и эфемерные подписки — в памяти процесса, durable offsets — в JetStream. Долговременные пользовательские уведомления принадлежат Notification Service.
 
-Примечание к схеме: стрелка Gateway → Identity обозначает маршрутизацию публичных Identity API (регистрация, login, refresh и т. п.), а не синхронную проверку токена при каждом запросе. NGINX не проверяет JWT; проверка выполняется локально в каждом защищённом backend service; ACL вызывается по cache miss или для чувствительных операций, как показано в sequence diagram §6.
+Примечание к схеме: стрелка NGINX → Identity обозначает маршрутизацию публичных Identity API (регистрация, login, refresh и т. п.), а не синхронную проверку токена при каждом запросе. NGINX не проверяет JWT; проверка выполняется локально в каждом защищённом backend service. Realtime Publisher Worker читает NATS JetStream и публикует в Centrifugo; Centrifugo не подключается к NATS broker напрямую.
 
 ## 9. Security baseline
 
