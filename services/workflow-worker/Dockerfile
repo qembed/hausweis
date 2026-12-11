@@ -1,0 +1,12 @@
+FROM rust:1.100.1-bookworm AS builder
+WORKDIR /workspace
+COPY . .
+RUN cargo build --release -p hausweis-workflow-worker
+
+FROM debian:bookworm-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /workspace/target/release/hausweis-workflow-worker /usr/local/bin/hausweis-workflow-worker
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/hausweis-workflow-worker"]
