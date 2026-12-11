@@ -6,7 +6,7 @@ The initial `PlatformProbeWorkflow` is an infrastructure smoke workflow only: it
 
 ## Local run
 
-The default configuration is loaded through the Temporal Rust SDK environment configuration:
+The default configuration is loaded through the Temporal Rust SDK 1.4.0 environment configuration:
 
 - `TEMPORAL_ADDRESS=127.0.0.1:7233`
 - namespace: `default` unless overridden in the SDK client configuration
