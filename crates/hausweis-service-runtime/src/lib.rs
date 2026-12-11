@@ -55,6 +55,7 @@ impl RuntimeServiceTrait for RuntimeServiceImpl {
             service_name: self.service_name.to_owned(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
             build_revision: option_env!("GIT_SHA").unwrap_or("unknown").to_owned(),
+            ..Default::default()
         })
     }
 
@@ -67,6 +68,7 @@ impl RuntimeServiceTrait for RuntimeServiceImpl {
             Ok(_) => Response::ok(CheckReadinessResponse {
                 ready: true,
                 message: "database connection is healthy".into(),
+                ..Default::default()
             }),
             Err(error) => Err(connectrpc::ConnectError::unavailable(format!(
                 "database unavailable: {error}"
