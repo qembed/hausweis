@@ -57,10 +57,7 @@ impl RuntimeServiceTrait for RuntimeServiceImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hausweis_rpc::{
-        hausweis::infrastructure::v1::runtime_service_server::RuntimeService,
-        proto::hausweis::infrastructure::v1::CheckReadinessRequest,
-    };
+    use hausweis_rpc::hausweis::infrastructure::v1::runtime_service_server::RuntimeService;
 
     #[tokio::test]
     async fn runtime_service_reports_readiness() {
