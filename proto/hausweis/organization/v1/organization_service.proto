@@ -1,0 +1,23 @@
+syntax = "proto3";
+package hausweis.organization.v1;
+import "google/protobuf/timestamp.proto";
+service OrganizationService {
+  rpc CreateOrganization(CreateOrganizationRequest) returns (CreateOrganizationResponse);
+  rpc InviteMember(InviteMemberRequest) returns (InviteMemberResponse);
+  rpc AcceptInvitation(AcceptInvitationRequest) returns (AcceptInvitationResponse);
+  rpc RevokeInvitation(RevokeInvitationRequest) returns (RevokeInvitationResponse);
+  rpc ListMemberships(ListMembershipsRequest) returns (ListMembershipsResponse);
+}
+enum OrganizationKind { ORGANIZATION_KIND_UNSPECIFIED = 0; ORGANIZATION_KIND_COMPANY = 1; ORGANIZATION_KIND_SOLE_PROPRIETOR = 2; }
+enum MembershipStatus { MEMBERSHIP_STATUS_UNSPECIFIED = 0; MEMBERSHIP_STATUS_ACTIVE = 1; MEMBERSHIP_STATUS_SUSPENDED = 2; MEMBERSHIP_STATUS_LEFT = 3; }
+message CreateOrganizationRequest { string actor_user_id = 1; string display_name = 2; OrganizationKind kind = 3; string registration_number = 4; }
+message CreateOrganizationResponse { string organization_id = 1; google.protobuf.Timestamp created_at = 2; }
+message InviteMemberRequest { string actor_user_id = 1; string organization_id = 2; string email = 3; string role_key = 4; }
+message InviteMemberResponse { string invitation_id = 1; google.protobuf.Timestamp expires_at = 2; }
+message AcceptInvitationRequest { string actor_user_id = 1; string invitation_token = 2; }
+message AcceptInvitationResponse { string organization_id = 1; string membership_id = 2; }
+message RevokeInvitationRequest { string actor_user_id = 1; string invitation_id = 2; }
+message RevokeInvitationResponse { bool revoked = 1; }
+message ListMembershipsRequest { string user_id = 1; }
+message Membership { string organization_id = 1; string organization_name = 2; string membership_id = 3; MembershipStatus status = 4; }
+message ListMembershipsResponse { repeated Membership memberships = 1; }
