@@ -2,14 +2,14 @@
 
 **Статус:** архитектурная база MVP.  
 **Стиль:** domain-oriented microservices, event-driven integration.  
-**Backend:** Rust, Tokio, Axum, SQLx, PostgreSQL. **Messaging:** NATS JetStream. **Realtime:** WebSocket + MessagePack. **Frontend:** три Rust/WASM SPA на Dominator + futures-signals (FRP).
+**Backend:** Rust, Tokio, Axum, SQLx, PostgreSQL. **Contracts/serialization:** Protocol Buffers (Protobuf) from shared `.proto` sources. **Internal RPC:** gRPC. **Messaging:** NATS JetStream + Protobuf events. **Realtime:** WebSocket binary frames + Protobuf envelopes. **Frontend:** три Rust/WASM SPA на Dominator + futures-signals (FRP).
 
 ## 1. Архитектурные решения
 
 1. Каждый сервис — независимый deployable с собственным доменом, API, миграциями, данными и CI-проверками.
 2. Начинаем с малого набора MVP-сервисов. Целевая карта из implementation-plan.md — roadmap, не список сервисов для одновременного запуска.
 3. PostgreSQL на старте может быть одним кластером, но у каждого сервиса отдельная БД, runtime-role, миграции и backup boundary. Никаких межсервисных SQL JOIN.
-4. REST — для немедленного request/response; NATS JetStream — транспорт событий и независимых реакций; Temporal — durable orchestration долгих бизнес-процессов.
+4. gRPC + Protobuf — синхронные вызовы между backend-сервисами; NATS JetStream + Protobuf — асинхронные события; Temporal — durable orchestration долгих бизнес-процессов. Публичные HTTP/JSON endpoints допускаются только как внешняя boundary-интеграция.
 5. События публикуются через Transactional Outbox; потребители используют Inbox/idempotency.
 6. Gateway отвечает за edge concerns, но не заменяет авторизацию в сервисах.
 7. Каждый сервис проверяет доступ к принадлежащим ему ресурсам. UUID не является доказательством доступа.
@@ -59,7 +59,7 @@ flowchart TB
   PROJ[Project Service]
   CON[Construction Service]
   DOC[Document Service]
-  RT[Realtime Service<br/>WebSocket + MessagePack]
+  RT[Realtime Service<br/>WebSocket + Protobuf]
   TW[Temporal Workflow Worker<br/>Rust SDK]
   TS[Temporal Server]
   NOT[Notification Service]
@@ -72,17 +72,17 @@ flowchart TB
   C --> GW
   O --> GW
   A --> GW
-  C <-->|WebSocket| RT
-  O <-->|WebSocket| RT
-  A <-->|WebSocket| RT
-  GW --> I
-  GW --> ORG
-  GW --> ACL
-  GW --> HP
-  GW --> LAND
-  GW --> PROJ
-  GW --> CON
-  GW --> DOC
+  C <-->|WebSocket / Protobuf| RT
+  O <-->|WebSocket / Protobuf| RT
+  A <-->|WebSocket / Protobuf| RT
+  GW -->|gRPC / Protobuf| I
+  GW -->|gRPC / Protobuf| ORG
+  GW -->|gRPC / Protobuf| ACL
+  GW -->|gRPC / Protobuf| HP
+  GW -->|gRPC / Protobuf| LAND
+  GW -->|gRPC / Protobuf| PROJ
+  GW -->|gRPC / Protobuf| CON
+  GW -->|gRPC / Protobuf| DOC
   I --- DB
   ORG --- DB
   ACL --- DB
@@ -179,12 +179,14 @@ sequenceDiagram
   participant N as NATS
   participant ORG as Organization
   User->>SPA: Регистрация
-  SPA->>ID: POST /api/v1/identity/registrations
+  SPA->>GW: WebSocket ClientFrame: Register
+  GW->>ID: gRPC Register
   ID->>ID: Validate + hash + persist
   ID->>N: identity.user.registered via outbox
   ID-->>SPA: Registration result
   User->>SPA: Создать компанию/ИП
-  SPA->>ORG: POST /api/v1/organizations
+  SPA->>GW: WebSocket ClientFrame: CreateOrganization
+  GW->>ORG: gRPC CreateOrganization
   ORG->>ORG: Organization + owner membership
   ORG->>N: organization.created via outbox
   ORG-->>SPA: Organization summary
@@ -242,30 +244,22 @@ sequenceDiagram
 
 ## 7. Межсервисные контракты
 
-### HTTP
-- Public prefix: /api/v1.
-- REST/JSON + OpenAPI; UTC RFC 3339; UUID/ULID как строки.
-- Стабильный error envelope: code, safe message, request_id, optional field errors.
-- Cursor pagination для растущих списков.
-- Idempotency-Key для повторяемых команд.
-- Internal API доступны только в private network и требуют service identity.
+### Protobuf и транспорт
+- Единый источник внутренних контрактов: proto/**/*.proto, с package major version.
+- Frontend ↔ Gateway/Realtime: WebSocket binary frames + Protobuf envelope.
+- Gateway ↔ backend services: gRPC + Protobuf; внутренний REST/JSON не используется.
+- NATS JetStream: Protobuf EventEnvelope и типизированные Protobuf payload messages.
+- JSON/OpenAPI допускаются только на внешних интеграционных границах, если этого требует провайдер.
+- Rust-код генерируется из общих .proto для backend и WASM; generated code не редактируется вручную.
 
-### Event envelope
-~~~json
-{
-  "event_id": "uuid",
-  "event_type": "organization.membership.activated",
-  "event_version": 1,
-  "occurred_at": "2026-12-11T00:00:00Z",
-  "producer": "organization-service",
-  "tenant_id": "uuid-or-null",
-  "subject": { "type": "membership", "id": "uuid" },
-  "correlation_id": "uuid",
-  "causation_id": "uuid-or-null",
-  "payload": {}
-}
-~~~
-События — факты в прошедшем времени, не команды и не дампы ORM. Outbox фиксируется в одной транзакции с изменением доменных данных. Consumer дедуплицирует по event_id, использует bounded retries и quarantine/DLQ. Breaking schema change — новая версия события.
+### WebSocket envelope
+hausweis.transport.v1.ClientFrame / ServerFrame: message_id, request_id, correlation_id, message_type, protocol_version, payload. Одна binary frame содержит одно envelope. Handshake/authentication, heartbeat, reconnect/resume, multiplexing, cancellation, payload limits и backpressure являются частью transport specification.
+
+### NATS event envelope
+hausweis.events.v1.EventEnvelope: event_id, event_type, event_version, occurred_at, producer, tenant_id, subject_type, subject_id, correlation_id, causation_id, traceparent, payload. Outbox фиксируется в одной транзакции с доменным изменением; consumers дедуплицируют по event_id, применяют bounded retries и quarantine/DLQ.
+
+### Совместимость
+Buf lint и wire-compatibility checks обязательны в CI. Номера полей не переиспользуются; удалённые номера/имена резервируются. Temporal service protocol остаётся собственным протоколом Temporal; бизнес Workflow/Activity payloads — отдельные типизированные и версионируемые Protobuf messages с учётом replay истории.
 
 ## 8. Data ownership
 

@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package hausweis.events.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// The payload is a serialized, versioned Protobuf message.
+// NATS subject is routing metadata and is not a substitute for this envelope.
+message EventEnvelope {
+  string event_id = 1;
+  string event_type = 2;
+  uint32 event_version = 3;
+  google.protobuf.Timestamp occurred_at = 4;
+  string producer = 5;
+  string tenant_id = 6;
+  string subject_type = 7;
+  string subject_id = 8;
+  string correlation_id = 9;
+  string causation_id = 10;
+  string traceparent = 11;
+  bytes payload = 12;
+}

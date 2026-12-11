@@ -10,13 +10,32 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Buf
+        uses: bufbuild/buf-setup-action@v1
+        with:
+          version: 1.50.0
+      - name: Lint and check Protobuf compatibility
+        run: |
+          buf lint proto
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_BRANCH="${{ github.base_ref }}"
+          else
+            BASE_BRANCH="main"
+          fi
+          if git cat-file -e "origin/${BASE_BRANCH}:proto/buf.yaml" 2>/dev/null; then
+            buf breaking proto --against ".git#branch=${BASE_BRANCH},subdir=proto"
+          else
+            echo "No Protobuf module on ${BASE_BRANCH}; initial contract baseline."
+          fi
       - name: Show pinned toolchain
         run: rustup show active-toolchain
       - name: Install native build tools
@@ -27,18 +46,6 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Tests
         run: cargo test --locked --workspace
-      - name: Commit generated Cargo.lock on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          if [ -f Cargo.lock ]; then
-            git add -f Cargo.lock
-            if ! git diff --cached --quiet -- Cargo.lock; then
-              git config user.name "github-actions[bot]"
-              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-              git commit -m "chore: lock Rust dependency graph"
-              git push
-            fi
-          fi
       - name: Upload resolved Cargo lockfile
         uses: actions/upload-artifact@v4
         with:
@@ -54,7 +61,6 @@ jobs:
         run: |
           cp .env.example .env
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml config --quiet
-          python -m json.tool contracts/events/event-envelope.v1.schema.json > /dev/null
       - name: Boot local infrastructure and execute Temporal workflow
         timeout-minutes: 10
         run: |

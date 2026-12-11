@@ -26,9 +26,12 @@ hausweis/
 │   ├── messaging/
 │   ├── auth-context/
 │   └── api-types/
+├── proto/
+│   ├── hausweis/transport/v1/
+│   ├── hausweis/events/v1/
+│   └── buf.yaml
 ├── contracts/
-│   ├── openapi/
-│   └── events/
+│   └── external/  # OpenAPI/JSON only for third-party boundaries
 ├── infrastructure/
 │   ├── compose/
 │   ├── postgres/
@@ -41,7 +44,13 @@ hausweis/
 
 Backend сервисы и инфраструктурные crates входят в Cargo workspace. WASM SPA могут иметь отдельные build profiles/workspace настройки, если их зависимости осложняют server builds.
 
-## 3. Локальная инфраструктура
+## 3. Контракты и генерация Protobuf
+
+`proto/` — единый источник истины для внутренних API, WebSocket frames, NATS events и бизнес-payload Temporal. Контракты используют package names с major version (`...v1`), не переиспользуют номера полей и проходят `buf lint` + `buf breaking` в CI. Rust code generation выполняется из тех же `.proto` для native backend и WASM-клиента; generated code не правится вручную. Для gRPC используется Tonic, для WASM/WebSocket — Protobuf-кодек без gRPC transport. Temporal's own service protocol не заменяется нашими контрактами.
+
+Внешние REST/JSON/OpenAPI схемы допустимы только для интеграций с провайдерами, которые требуют JSON; они не являются внутренним контрактным источником.
+
+## 4. Локальная инфраструктура
 
 ### PostgreSQL
 
@@ -226,7 +235,7 @@ Rust crate dependencies в корневом `Cargo.toml` закреплены т
 
 ### 10.2. Оркестрация взаимодействия сервисов
 
-- Синхронный request/response: REST/JSON через Axum и API Gateway.
+- Синхронный request/response между backend-сервисами: gRPC + Protobuf (Tonic). Browser ↔ Gateway: WebSocket binary frames + Protobuf.
 - Асинхронные доменные события и фоновые сообщения: NATS JetStream.
 - Надёжная публикация: Transactional Outbox.
 - Надёжная обработка: Inbox/idempotency, explicit ack, bounded retries и DLQ/quarantine convention.
@@ -251,7 +260,7 @@ Temporal управляет последовательностью шагов, d
 |---|---|---|
 | Локальная инфраструктура и первый deploy | Docker Compose | Принято |
 | Оркестрация контейнеров в масштабе | Kubernetes | Позднее, по необходимости |
-| Синхронные запросы | Axum REST/JSON | Принято |
+| Синхронные запросы | gRPC + Protobuf (Tonic) | Принято |
 | Асинхронные события | NATS JetStream | Принято |
 | Надёжная публикация/обработка | Outbox + Inbox + idempotency | Обязательно |
 | Долгие workflow | Temporal self-hosted + Rust SDK | Включён в Compose; worker foundation реализован |

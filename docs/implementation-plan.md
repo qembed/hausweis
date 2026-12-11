@@ -4,9 +4,9 @@
 
 **Статус:** целевая архитектура и план реализации.  
 **Архитектура:** микросервисная система с доменными границами и независимым владением данными.  
-**Backend:** Rust, Tokio, Axum, PostgreSQL, WebSocket, MessagePack.  
+**Backend:** Rust, Tokio, Axum, PostgreSQL, gRPC + Protobuf.  
 **Frontend:** FrameWork Dominator.  
-**Интеграция:** HTTP API и события через NATS JetStream.  
+**Интеграция:** gRPC + Protobuf, NATS JetStream + Protobuf events, Temporal.  
 **Визуальный язык:** инженерная чертёжная доска.
 
 ---
@@ -40,7 +40,7 @@ hAusWeis — не просто CRM для строительных компан�
 1. **Domain ownership.** У каждой сущности есть один сервис-владелец. Другие сервисы не читают его таблицы напрямую.
 2. **Database per service.** Логическая изоляция данных обязательна с первого дня. На раннем этапе базы могут находиться в одном PostgreSQL-кластере, но иметь отдельные базы/схемы, роли и миграции.
 3. **API-first contracts.** HTTP API и события версионируются и документируются до интеграции потребителей.
-4. **Async cross-service workflows.** NATS JetStream — транспорт доменных событий и независимых реакций. Temporal — оркестратор длительных процессов с таймерами, ожиданием внешних решений, retry и компенсациями. Один бизнес-процесс не реализуется одновременно как Temporal workflow и NATS choreography; распределённые транзакции запрещены.
+4. **Service communication.** gRPC + Protobuf — внутренние синхронные вызовы; NATS JetStream + Protobuf — транспорт доменных событий и независимых реакций. Temporal — оркестратор длительных процессов с таймерами, ожиданием внешних решений, retry и компенсациями. Один бизнес-процесс не реализуется одновременно как Temporal workflow и NATS choreography; распределённые транзакции запрещены.
 5. **Transactional Outbox / Inbox.** Публикация события не должна теряться при сбое между commit в БД и отправкой в брокер.
 6. **Idempotency.** Повторная доставка команды или события не должна создавать дубликаты бизнес-эффектов.
 7. **Tenant isolation.** Контекст клиента, организации и паспорта проверяется на стороне каждого сервиса.
@@ -58,9 +58,11 @@ hAusWeis — не просто CRM для строительных компан�
 | SQL access | SQLx |
 | Database | PostgreSQL |
 | Migrations | SQLx migrations |
-| External API | REST/JSON + OpenAPI |
-| Client realtime | WebSocket + MessagePack |
-| Serialization | Serde |
+| Internal RPC | gRPC + Protobuf (Tonic) |
+| Client realtime | WebSocket binary frames + Protobuf |
+| Event transport | NATS JetStream + Protobuf |
+| Contract source | Shared `.proto` + Buf |
+| External integrations | REST/JSON + OpenAPI only when required by provider |
 | Event broker | NATS JetStream |
 | Cache / ephemeral state | Redis — по необходимости |
 | Object storage | S3-compatible storage |
@@ -345,38 +347,27 @@ Gateway отвечает за TLS termination, маршрутизацию, rate 
 
 ---
 
-## 8. Realtime: WebSocket и MessagePack
+## 8. Realtime: WebSocket и Protobuf
 
 Realtime Service — единый edge-сервис доставки событий подключённым клиентам. Бизнес-сервисы публикуют доменные события, Realtime преобразует разрешённые события в клиентские уведомления.
 
 ### 8.1. Протокол
 
 - WebSocket поверх TLS.
-- MessagePack для бинарных сообщений.
-- Serde для сериализации/десериализации.
-- Версионируемые envelope и типизированные payload.
+- Protobuf для binary frames; контракты `ClientFrame`/`ServerFrame` находятся в общем `proto/`.
+- `message_type` задаёт полное имя Protobuf payload-типа; envelope несёт request/message/correlation IDs и protocol version.
+- Версионируемые типизированные payload; JSON и MessagePack не используются на внутреннем wire boundary.
 - Явные heartbeat/ping/pong.
 - Ограничение размера кадра и частоты сообщений.
 - Авторизация подписки на каждый passport/resource channel.
 
-Пример envelope (структура для иллюстрации; фактическая передача бинарная):
-
-~~~json
-{
-  "protocol_version": 1,
-  "message_id": "uuid",
-  "type": "passport.stage.updated",
-  "sent_at": "2026-01-01T10:00:00Z",
-  "correlation_id": "uuid",
-  "payload": {}
-}
-~~~
+Каноническая структура envelope определена в `proto/hausweis/transport/v1/websocket.proto`. Каждая WebSocket binary frame содержит одно сериализованное Protobuf envelope; payload сериализуется отдельно согласно `message_type`.
 
 ### 8.2. Reconnect и синхронизация
 
 - Клиент хранит последний подтверждённый cursor/sequence.
 - После reconnect клиент повторно проходит аутентификацию и авторизацию подписок.
-- Realtime сообщает доступный диапазон событий или необходимость обновить snapshot через HTTP API.
+- Realtime сообщает доступный диапазон событий или необходимость обновить snapshot через gRPC API.
 - Не обещать exactly-once доставку. Применяется at-least-once с дедупликацией.
 - Presence — эфемерное состояние с TTL, не бизнес-факт и не часть паспорта.
 - Connections и subscriptions хранятся в памяти экземпляра Realtime; delivery offsets принадлежат JetStream durable consumers. PostgreSQL для эфемерного состояния не используется.
@@ -678,7 +669,7 @@ hausweis/
 
 ### Этап 11. Realtime и Notification
 - WebSocket gateway/Realtime Service.
-- MessagePack envelope и версии протокола.
+- Protobuf WebSocket envelope и версии протокола.
 - Авторизация подписок по passport scope.
 - NATS consumers и маршрутизация событий.
 - Reconnect, cursor, snapshot refresh.
@@ -815,7 +806,7 @@ hausweis/
 - ADR-0005: NATS JetStream, naming, retention, retries и DLQ.
 - ADR-0006: Transactional Outbox/Inbox и правила NATS/Temporal orchestration.
 - ADR-0007: API versioning и OpenAPI conventions.
-- ADR-0008: WebSocket MessagePack protocol и reconnect semantics.
+- ADR-0008: WebSocket MessagePack (superseded by ADR-0014); reconnect semantics retained and migrated to Protobuf.
 - ADR-0009: Object storage, document versioning и malware scanning.
 - ADR-0010: аудит, retention и неизменяемость критичных записей.
 - ADR-0011: frontend Dominator + FRP.
