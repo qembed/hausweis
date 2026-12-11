@@ -1,4 +1,4 @@
-use std::{env, time::{SystemTime, UNIX_EPOCH}};
+use std::{env, sync::OnceLock, time::{SystemTime, UNIX_EPOCH}};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use base64::{engine::general_purpose::{URL_SAFE_NO_PAD, STANDARD}, Engine as _};
 use buffa::Message;
@@ -71,6 +71,15 @@ async fn hash_password(password: String) -> Result<String, ConnectError> {
 fn verify_password_sync(password: String, encoded: String) -> bool {
     let Ok(parsed) = PasswordHash::new(&encoded) else { return false };
     Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok()
+}
+
+fn dummy_password_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| {
+        let salt = SaltString::encode_b64(b"hausweis-dummy-salt-2026").expect("static salt is valid");
+        Argon2::default().hash_password(b"not-a-real-account-password", &salt)
+            .expect("static dummy password hash succeeds").to_string()
+    })
 }
 
 async fn verify_password(password: String, encoded: String) -> Result<bool, ConnectError> {
@@ -179,6 +188,7 @@ impl IdentityServiceImpl {
         sqlx::query("INSERT INTO email_verification_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,now() + interval '24 hours')")
             .bind(Uuid::new_v4()).bind(user_id).bind(token_hash(&verification_token)).execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "register verification token"))?;
+        enqueue_outbox(&mut tx, "identity.account.registered", outbox_payload(&user_id.to_string(), &email, &display_name, "", created_at)).await?;
         enqueue_outbox(&mut tx, "identity.email_verification.requested", outbox_payload(&user_id.to_string(), &email, &display_name, &verification_token, expires_at)).await?;
         tx.commit().await.map_err(|e| internal_db_error(e, "register commit"))?;
         Ok(Response::ok(RegisterResponse {
@@ -193,13 +203,19 @@ impl IdentityServiceImpl {
         let row = sqlx::query("SELECT id, password_hash, status FROM accounts WHERE email_normalized=$1")
             .bind(&email).fetch_optional(&self.pool).await
             .map_err(|e| internal_db_error(e, "login lookup"))?;
-        let Some(row) = row else { return Err(ConnectError::unauthenticated("invalid email or password")); };
-        let user_id: Uuid = row.try_get("id").map_err(|e| internal_db_error(e, "login user id"))?;
-        let password_hash: String = row.try_get("password_hash").map_err(|e| internal_db_error(e, "login password hash"))?;
-        let status: i16 = row.try_get("status").map_err(|e| internal_db_error(e, "login status"))?;
-        if !verify_password(password, password_hash).await? || status != 2 {
+        let (user_id, password_hash, status) = match row {
+            Some(row) => (
+                Some(row.try_get::<Uuid, _>("id").map_err(|e| internal_db_error(e, "login user id"))?),
+                row.try_get::<String, _>("password_hash").map_err(|e| internal_db_error(e, "login password hash"))?,
+                row.try_get::<i16, _>("status").map_err(|e| internal_db_error(e, "login status"))?,
+            ),
+            None => (None, dummy_password_hash().to_owned(), 0),
+        };
+        let password_valid = verify_password(password, password_hash).await?;
+        if !password_valid || status != 2 {
             return Err(ConnectError::unauthenticated("invalid email or password"));
         }
+        let user_id = user_id.expect("active account lookup returns a user id");
         let session_id = Uuid::new_v4();
         let refresh_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
         sqlx::query("INSERT INTO sessions (id,user_id,refresh_token_hash,expires_at) VALUES ($1,$2,$3,now() + ($4 * interval '1 day'))")
@@ -272,8 +288,11 @@ impl IdentityServiceImpl {
         let user_id: Uuid = row.try_get("user_id").map_err(|e| internal_db_error(e, "verify email user id"))?;
         sqlx::query("UPDATE email_verification_tokens SET consumed_at=now() WHERE id=$1").bind(token_id).execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "verify email consume"))?;
-        sqlx::query("UPDATE accounts SET status=2,email_verified_at=now(),updated_at=now() WHERE id=$1 AND status=1").bind(user_id).execute(&mut *tx).await
+        let activated = sqlx::query("UPDATE accounts SET status=2,email_verified_at=now(),updated_at=now() WHERE id=$1 AND status=1").bind(user_id).execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "verify email activate"))?;
+        if activated.rows_affected() != 1 {
+            return Err(ConnectError::failed_precondition("account cannot be activated"));
+        }
         enqueue_outbox(&mut tx, "identity.account.activated", outbox_payload(&user_id.to_string(), "", "", "", now_unix())).await?;
         tx.commit().await.map_err(|e| internal_db_error(e, "verify email commit"))?;
         Ok(Response::ok(VerifyEmailResponse { verified: true, ..Default::default() }))
@@ -370,5 +389,13 @@ mod tests {
     fn password_policy_rejects_short_values() {
         assert!(validate_password("short").is_err());
         assert!(validate_password("a sufficiently long passphrase").is_ok());
+    }
+    #[test]
+    fn argon2id_password_hashes_verify_without_storing_plaintext() {
+        let password = "a sufficiently long passphrase".to_owned();
+        let encoded = hash_password_sync(password.clone()).unwrap();
+        assert_ne!(encoded, password);
+        assert!(verify_password_sync(password, encoded.clone()));
+        assert!(!verify_password_sync("a different passphrase".into(), encoded));
     }
 }
