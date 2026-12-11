@@ -1,4 +1,7 @@
 FROM rust:1.100.1-bookworm AS builder
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends protobuf-compiler pkg-config \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace
 COPY . .
 RUN cargo build --release -p hausweis-workflow-worker
