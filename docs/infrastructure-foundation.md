@@ -45,13 +45,14 @@ Backend сервисы и инфраструктурные crates входят �
 
 ### PostgreSQL
 
-Один локальный PostgreSQL 18.7 cluster с изолированными базами и runtime roles:
+Бизнес-БД используют PostgreSQL 18.7 cluster с отдельными базами и runtime/migrator roles:
 - identity_db / identity_app + identity_migrator;
 - organization_db / organization_app + organization_migrator;
-- access_db / access_app + access_migrator;
-- temporal и temporal_visibility / temporal_app + temporal_migrator.
+- access_db / access_app + access_migrator.
 
-Для каждой БД выполняется REVOKE CONNECT FROM PUBLIC; CONNECT выдаётся только runtime и migration ролям владельца. Public schema закрыта от PUBLIC; runtime role получает USAGE и DML/default sequence grants, но не CREATE/DDL. Migration role — владелец своей БД. Temporal использует отдельные базы и версионированный schema bootstrap через temporalio/admin-tools той же версии, что и server. Скрипты запускаются только на пустом volume; изменение .env не является ротацией существующих паролей.
+Temporal persistence вынесена в отдельный PostgreSQL 16.16 cluster: temporal и temporal_visibility / temporal_app + temporal_migrator. PostgreSQL 16.16 выбран потому, что Temporal указывает PostgreSQL 13–16 в матрице регулярно тестируемых версий; PostgreSQL 18 не заявлен в этой матрице на дату фиксации.
+
+Для каждой БД выполняется REVOKE CONNECT, CREATE и TEMPORARY FROM PUBLIC; соответствующие права выдаются только runtime и migration ролям владельца. Public schema закрыта от PUBLIC; runtime role получает USAGE и DML/default sequence grants, но не CREATE/DDL. Migration role — владелец своей БД. Temporal использует отдельные базы и версионированный schema bootstrap через temporalio/admin-tools той же версии, что и server. Скрипты запускаются только на пустом volume; изменение .env не является ротацией существующих паролей.
 
 ### NATS JetStream
 
@@ -160,7 +161,7 @@ Typed config struct на сервис; никаких scattered env::var. Раз
 |---|---|---|
 | INF-01 | Pin Rust toolchain и workspace | cargo check из чистого clone |
 | INF-02 | Service template | Axum skeleton запускается и отдаёт health |
-| INF-03 | PostgreSQL Compose | Пять DB (Identity, Organization, ACL, Temporal core/visibility), отдельные runtime и migrator roles, REVOKE CONNECT FROM PUBLIC |
+| INF-03 | PostgreSQL Compose | Три business DB на PostgreSQL 18.7, отдельный Temporal PostgreSQL 16.16 cluster с двумя DB; scoped runtime/migrator roles, REVOKE CONNECT/CREATE/TEMP FROM PUBLIC |
 | INF-03a | Temporal Server + UI | Version-matched server/admin-tools, schema bootstrap, healthcheck, UI доступна локально |
 | INF-03b | Rust workflow-worker | Worker подключается к Temporal и регистрирует smoke workflow |
 | INF-04 | SQLx migrations | Каждый сервис мигрирует только свою БД |
@@ -188,7 +189,8 @@ Typed config struct на сервис; никаких scattered env::var. Раз
 | Компонент | Версия | Примечание |
 |---|---:|---|
 | Rust stable toolchain | 1.100.1 | Закреплена в `rust-toolchain.toml`; stable, не beta/nightly |
-| PostgreSQL | 18.7 | Последний patch поддерживаемой ветки 18 на дату проверки; выбран как консервативная общая версия для бизнес-БД и будущей Temporal persistence |
+| PostgreSQL (business) | 18.7 | Последний patch поддерживаемой ветки 18; бизнес-БД |
+| PostgreSQL (Temporal) | 16.16 | Текущий patch ветки 16, входящей в матрицу регулярно тестируемых Temporal версий |
 | NATS Server | 2.15.3 | Последний опубликованный stable релиз на дату проверки |
 | Temporal Server | 1.32.3 | Поддерживаемый `temporalio/server`, PostgreSQL persistence |
 | Temporal admin-tools | 1.32.3 | Совпадает с server для schema setup/migrations |
@@ -196,7 +198,7 @@ Typed config struct на сервис; никаких scattered env::var. Раз
 | Temporal UI | 2.60.1 | Локальный Web UI |
 | Docker Compose | Compose Specification | Совместимый Compose v2 с поддержкой нескольких --env-file; версия окружения фиксируется в dev guide |
 
-PostgreSQL 19.0 уже выпущен и поддерживается upstream. Однако это новый major-релиз, и до подтверждения совместимости Temporal persistence и используемых миграционных инструментов не делаем его общей версией кластера. Повышение до 19 оформляется отдельным обновлением после интеграционных тестов. Для приложения это не ограничивает переход на 19 позднее.
+PostgreSQL 19.0 уже выпущен и поддерживается upstream. Бизнес-кластер остаётся на 18.7. Temporal persistence пока использует отдельный PostgreSQL 16.16: документация Temporal перечисляет PostgreSQL 13–16 как версии, регулярно тестируемые перед выпуском, и указывает PostgreSQL 12+ как поддерживаемый диапазон. PostgreSQL 18 не заявлен в текущей тестовой матрице Temporal, поэтому не объединяем эти кластеры до отдельной квалификации.
 
 Точные образы и настройки находятся в `infrastructure/versions.env` и `infrastructure/compose/docker-compose.yml`. Не использовать плавающие теги `latest`. Для Temporal использовать `temporalio/server` и `temporalio/admin-tools`; образ `temporalio/auto-setup` deprecated и запрещён для нового стека.
 
