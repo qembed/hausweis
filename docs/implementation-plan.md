@@ -40,7 +40,7 @@ hAusWeis — не просто CRM для строительных компан�
 1. **Domain ownership.** У каждой сущности есть один сервис-владелец. Другие сервисы не читают его таблицы напрямую.
 2. **Database per service.** Логическая изоляция данных обязательна с первого дня. На раннем этапе базы могут находиться в одном PostgreSQL-кластере, но иметь отдельные базы/схемы, роли и миграции.
 3. **API-first contracts.** HTTP API и события версионируются и документируются до интеграции потребителей.
-4. **Async cross-service workflows.** Длительные процессы связываются событиями и Saga, а не распределёнными транзакциями.
+4. **Async cross-service workflows.** NATS JetStream — транспорт доменных событий и независимых реакций. Temporal — оркестратор длительных процессов с таймерами, ожиданием внешних решений, retry и компенсациями. Один бизнес-процесс не реализуется одновременно как Temporal workflow и NATS choreography; распределённые транзакции запрещены.
 5. **Transactional Outbox / Inbox.** Публикация события не должна теряться при сбое между commit в БД и отправкой в брокер.
 6. **Idempotency.** Повторная доставка команды или события не должна создавать дубликаты бизнес-эффектов.
 7. **Tenant isolation.** Контекст клиента, организации и паспорта проверяется на стороне каждого сервиса.
@@ -129,7 +129,8 @@ PostgreSQL databases per service · Object Storage · Redis (optional)
 | **Construction** | Этапы, задачи, назначения, отчёты, проверки и приёмка | stages, tasks, assignments, inspections, acceptance_records |
 | **Document Service** | Метаданные документов, версии, классификация и безопасная выдача файлов | documents, document_versions, access_grants |
 | **Procurement** | Потребности, предложения, заказы, поставки и подтверждения материалов | material_requests, offers, orders, deliveries |
-| **Realtime** | WebSocket-сессии, подписки и доставка обновлений подключённым клиентам | connections, subscriptions, delivery_offsets |
+| **Realtime** | WebSocket edge, авторизация подписок и доставка обновлений | эфемерные connections/subscriptions в памяти; durable delivery offsets в JetStream |
+| **Workflow Worker** | Выполнение Temporal Workflows и Activities, координация долгих процессов | Нет бизнес-БД; orchestration state хранит Temporal |
 | **Notification** | Email, push и внутренние уведомления, статусы доставки | notifications, delivery_attempts, templates |
 | **Audit** | Журнал значимых действий и административных операций | audit_events, audit_exports |
 
@@ -206,7 +207,7 @@ PostgreSQL databases per service · Object Storage · Redis (optional)
 - organization.employee.invite, organization.role.assign
 - contractor.profile.moderate, platform.user.suspend
 
-Проверки учитывают подлинность и активность пользователя, членство, назначение на паспорт/этап, действие и статус ресурса, срок действия приглашения и запрет конфликтующих действий. Клиент не получает доступ к паспорту только потому, что передал его UUID. Каждый сервис проверяет полномочия на собственных ресурсах.
+Аутентификация не должна синхронно вызывать Identity на каждом запросе. Gateway и каждый доменный сервис проверяют подпись JWT локально через общий crate auth-context; публичные ключи загружаются из JWKS и кэшируются с контролируемым обновлением. Проверяются issuer, audience, exp, nbf, signature и допустимый алгоритм. Токен содержит минимальный actor context и грубые scoped claims, но не полный список изменчивых прав на все паспорта. ACL хранит политики и bindings, выдаёт decision + policy_version; сервисы кэшируют решения по actor/action/resource/context и версии политики. События изменения политик инвалидируют кэш. Для чувствительных действий, немедленного отзыва и операций с высоким риском применяется актуальная онлайн-проверка ACL. Каждый сервис независимо проверяет права на собственном ресурсе и его состояние; UUID не является доказательством доступа.
 
 ### 4.4. Приглашение исполнителя в паспорт
 
@@ -286,22 +287,7 @@ NATS JetStream — предлагаемый event broker. Примеры соб�
 - construction.stage.accepted.v1
 - document.version.added.v1
 
-Минимальный envelope события:
-
-~~~json
-{
-  "event_id": "uuid",
-  "event_type": "construction.stage.accepted",
-  "event_version": 1,
-  "occurred_at": "2026-01-01T10:00:00Z",
-  "producer": "construction",
-  "correlation_id": "uuid",
-  "causation_id": "uuid",
-  "tenant_id": "uuid-or-null",
-  "passport_id": "uuid-or-null",
-  "payload": {}
-}
-~~~
+Единый envelope для всех доменных событий определён в `contracts/events/event-envelope.v1.schema.json`. Обязательные поля: `event_id`, `event_type`, `event_version`, `occurred_at`, `producer`, `tenant_id`, `subject`, `correlation_id`, `causation_id`, `payload`. `producer` — стабильный service id (например, `construction-service`), `subject` — объект `{type,id}`; конкретные идентификаторы не дублируются в envelope как `passport_id`/ `subject_id`. Для каждого события payload имеет отдельную версионируемую схему. Примеры и правила находятся в `contracts/events/README.md`.
 
 Контракт описывает семантику, обязательные поля, совместимость и правила эволюции. Не публиковать внутренние структуры БД как публичные события.
 
@@ -315,9 +301,14 @@ NATS JetStream — предлагаемый event broker. Примеры соб�
 - Для poison messages — ограниченное число попыток и dead-letter/quarantine поток.
 - Наблюдаемость по lag, retries, redelivery и возрасту необработанных сообщений.
 
-### 6.4. Saga
+### 6.4. NATS и Temporal: правило выбора
 
-Для длинных бизнес-процессов использовать оркестрацию или хореографию Saga с явными состояниями и компенсирующими действиями. Например, приглашение исполнителя: создание приглашения → принятие компанией → назначение сотрудника → выдача ограниченных прав → уведомление участников. Если шаг не завершился, процесс должен оставаться видимым и восстанавливаемым.
+- **NATS choreography:** публикация фактов и независимые реакции сервисов; обработчик не ожидает ответа цепочки участников и не владеет состоянием общего процесса.
+- **Temporal orchestration:** единый бизнес-процесс с последовательными шагами, таймерами, ожиданием человека/внешнего сигнала, bounded retries, отменой или компенсациями.
+- Число шагов не является критерием выбора. Критерий — наличие durable process state, ожидания, координации и компенсаций.
+- Запрещено дублировать один процесс двумя оркестраторами. NATS доставляет события, Temporal хранит историю исполнения.
+- Пример: приглашение исполнителя — Organization публикует invitation events через Outbox; orchestration worker стартует workflow с детерминированным workflow_id; workflow ожидает принятия как Signal и вызывает идемпотентные Activities в Organization и Access Control. Доменные сервисы остаются владельцами бизнес-состояния.
+- Простая реакция «получил событие → обновил свою проекцию/отправил уведомление» остаётся обычным NATS consumer без Temporal.
 
 ---
 
@@ -325,9 +316,9 @@ NATS JetStream — предлагаемый event broker. Примеры соб�
 
 ### 7.1. Gateway
 
-Gateway отвечает за TLS termination, маршрутизацию, rate limiting, базовую защиту от злоупотреблений, первичную проверку токена, WebSocket upgrade, correlation/request IDs, CORS и ограничения размера запросов.
+Gateway отвечает за TLS termination, маршрутизацию, rate limiting, базовую защиту от злоупотреблений, первичную локальную проверку JWT через auth-context/JWKS cache, WebSocket upgrade, correlation/request IDs, CORS и ограничения размера запросов. Gateway не вызывает Identity на каждом запросе и не является единственным местом проверки токена или прав.
 
-Gateway не хранит доменную логику, не меняет бизнес-состояния и не является единственным местом проверки прав.
+Каждый доменный сервис повторно проверяет подпись и claims JWT локально через тот же auth-context crate. ACL не находится в обязательном синхронном hot path: сервис сначала использует policy-versioned decision cache/scoped claims; online decision API нужен при cache miss, чувствительных операциях и требованиях немедленного отзыва. Ни Gateway, ни ACL не заменяют проверки локальных инвариантов и доступа к ресурсам.
 
 ### 7.2. Аутентификация
 
@@ -387,6 +378,8 @@ Realtime Service — единый edge-сервис доставки событ�
 - Realtime сообщает доступный диапазон событий или необходимость обновить snapshot через HTTP API.
 - Не обещать exactly-once доставку. Применяется at-least-once с дедупликацией.
 - Presence — эфемерное состояние с TTL, не бизнес-факт и не часть паспорта.
+- Connections и subscriptions хранятся в памяти экземпляра Realtime; delivery offsets принадлежат JetStream durable consumers. PostgreSQL для эфемерного состояния не используется.
+- Долговременные пользовательские уведомления (прочитано/не прочитано, архив, история) принадлежат Notification Service и хранятся в его БД.
 - При горизонтальном масштабировании соединения распределяются по инстансам, а события доставляются через брокер.
 
 ---
@@ -574,7 +567,9 @@ hausweis/
 
 ### Этап 1. Infrastructure Foundation
 - Создать workspace и шаблон независимого Rust-сервиса.
-- Настроить Docker Compose: PostgreSQL, NATS JetStream, Redis (если нужен), object storage.
+- Настроить Docker Compose: PostgreSQL, NATS JetStream, Temporal Server + PostgreSQL persistence + UI + Rust workflow-worker.
+- Redis не включать без подтверждённого cache/session/rate-limit use case; ACL cache начинается локально в процессах.
+- S3-compatible Object Storage подключить в этапе Document Service/первого upload vertical slice, а не как неиспользуемую обязательную зависимость.
 - Настроить конфигурацию окружений и secrets.
 - Добавить health/readiness endpoints.
 - Настроить structured logging, tracing и correlation IDs.
@@ -822,6 +817,7 @@ hausweis/
 - ADR-010: аудит, retention и неизменяемость критичных записей.
 - ADR-011: frontend design system и инженерная визуальная грамматика.
 - ADR-012: deployment, secrets, observability, backup и disaster recovery.
+- ADR-013: Temporal Durable Execution, Rust SDK, workflow/activity boundaries и NATS coexistence.
 
 ---
 
@@ -836,7 +832,7 @@ hausweis/
 | Потеря истории проектных решений | Версии, audit events, append-only записи |
 | Сложность больших чертежей и BIM | Отдельный processing pipeline после базовой загрузки |
 | Перегруженный интерфейс | Этапный UX, инженерные SVG только для объяснения, тесты читаемости |
-| Сложная эксплуатация микросервисов | Docker Compose локально, централизованные логи/трейсы, runbooks |
+| Сложная эксплуатация микросервисов и Temporal | Compose локально, минимальный набор deployables, централизованные логи/трейсы, runbooks, отдельные backup/restore для Temporal persistence |
 | Несовместимость событий | Версионирование, contract tests, backward compatibility |
 
 ---
