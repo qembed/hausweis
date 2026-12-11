@@ -111,6 +111,7 @@ services:
       - "127.0.0.1:8080:8080"
 
   workflow-worker:
+    image: hausweis/workflow-worker:local
     build:
       context: ../..
       dockerfile: services/workflow-worker/Dockerfile
@@ -122,6 +123,18 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       RUST_LOG: info
+
+  workflow-probe:
+    image: hausweis/workflow-worker:local
+    profiles: ["tools"]
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
+    entrypoint: ["/usr/local/bin/hausweis-workflow-probe"]
+    command: ["compose-smoke"]
 
 volumes:
   postgres_data:
