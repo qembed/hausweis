@@ -278,7 +278,7 @@ sequenceDiagram
 - Temporal хранит execution history и orchestration state; доменные сущности и бизнес-инварианты остаются в БД сервисов-владельцев. Temporal persistence использует отдельные БД temporal и temporal_visibility.
 - Realtime не хранит connections, subscriptions или delivery offsets в PostgreSQL: активные соединения и эфемерные подписки — в памяти процесса, durable offsets — в JetStream. Долговременные пользовательские уведомления принадлежат Notification Service.
 
-Примечание к схеме: стрелка Gateway → Identity обозначает маршрутизацию публичных Identity API (регистрация, login, refresh и т. п.), а не синхронную проверку токена при каждом запросе. Проверка JWT выполняется локально в Gateway и доменном сервисе; ACL вызывается по cache miss или для чувствительных операций, как показано в sequence diagram ниже.
+Примечание к схеме: стрелка Gateway → Identity обозначает маршрутизацию публичных Identity API (регистрация, login, refresh и т. п.), а не синхронную проверку токена при каждом запросе. Проверка JWT выполняется локально в Gateway и доменном сервисе; ACL вызывается по cache miss или для чувствительных операций, как показано в sequence diagram §6.
 
 ## 9. Security baseline
 
