@@ -9,7 +9,7 @@
 | [0005](./0005-nats-jetstream.md) | NATS JetStream | Принято |
 | [0006](./0006-outbox-inbox-saga.md) | Outbox, Inbox и правила межсервисных процессов | Принято |
 | [0007](./0007-api-versioning-openapi.md) | HTTP API versioning и OpenAPI | Принято |
-| [0008](./0008-realtime-websocket-messagepack.md) | Realtime WebSocket/MessagePack | Принято |
+| [0008](./0008-realtime-websocket-messagepack.md) | Realtime WebSocket/MessagePack | Заменено ADR-0014 |
 | [0009](./0009-object-storage-documents.md) | S3-compatible Object Storage и Document Service | Принято; внедрение по этапу |
 | [0010](./0010-audit-retention.md) | Аудит и retention | Принято |
 | [0011](./0011-frontend-dominator-frp.md) | Dominator + FRP | Принято |
