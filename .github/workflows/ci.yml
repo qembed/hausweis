@@ -48,6 +48,20 @@ jobs:
       - name: Boot local infrastructure and execute Temporal workflow
         run: |
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml up -d --build
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml exec -T postgres sh -ec '
+            PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -c "SELECT 1" >/dev/null
+            if PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d access_db -c "SELECT 1" >/dev/null 2>&1; then
+              echo "identity_app unexpectedly connected to access_db" >&2
+              exit 1
+            fi
+            if PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -c "CREATE TABLE public._ci_forbidden(id integer)" >/dev/null 2>&1; then
+              echo "identity_app unexpectedly has DDL privileges" >&2
+              exit 1
+            fi
+            PGPASSWORD="$IDENTITY_MIGRATOR_PASSWORD" psql -h 127.0.0.1 -U identity_migrator -d identity_db -c "CREATE TABLE public._ci_probe(id integer); INSERT INTO public._ci_probe VALUES (1)" >/dev/null
+            PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -c "SELECT id FROM public._ci_probe" | grep -q 1
+            PGPASSWORD="$IDENTITY_MIGRATOR_PASSWORD" psql -h 127.0.0.1 -U identity_migrator -d identity_db -c "DROP TABLE public._ci_probe" >/dev/null
+          '
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml --profile tools run --rm workflow-probe | grep -q "workflow-worker-ready:compose-smoke"
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml down -v
       - name: Validate shell scripts
