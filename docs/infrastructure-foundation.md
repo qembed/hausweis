@@ -198,7 +198,7 @@ Typed config struct на сервис; никаких scattered env::var. Раз
 | Temporal admin-tools | 1.32.3 | Совпадает с server для schema setup/migrations |
 | Temporal Rust SDK | 1.4.0 | Последний stable GA релиз на 2026-12-11; все SDK crates закреплены одной точной версией |
 | Temporal UI | 2.60.1 | Локальный Web UI |
-| Docker Compose | Compose Specification | Совместимый Compose v2 с поддержкой нескольких --env-file; версия окружения фиксируется в dev guide |
+| Docker Compose | 5.7.0 | Рекомендуемая версия CLI; минимум v2.24.0 для нескольких --env-file |
 
 PostgreSQL 19.0 уже выпущен и поддерживается upstream. Бизнес-кластер остаётся на 18.7. Temporal persistence пока использует отдельный PostgreSQL 16.16: документация Temporal перечисляет PostgreSQL 13–16 как версии, регулярно тестируемые перед выпуском, и указывает PostgreSQL 12+ как поддерживаемый диапазон. PostgreSQL 18 не заявлен в текущей тестовой матрице Temporal, поэтому не объединяем эти кластеры до отдельной квалификации.
 
