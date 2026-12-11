@@ -1,6 +1,6 @@
-use axum::{routing::get, Json, Router};
-use serde_json::{json, Value};
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use axum::{Json, Router, routing::get};
+use serde_json::{Value, json};
+use sqlx::{PgPool, postgres::PgPoolOptions};
 
 /// Reusable HTTP surface for health and readiness endpoints.
 pub fn router() -> Router {
