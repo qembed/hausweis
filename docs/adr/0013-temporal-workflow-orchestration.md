@@ -35,7 +35,7 @@ Temporal отвечает за:
 
 - Локальная разработка и интеграционные тесты: Docker Compose.
 - Начальная стратегия: self-hosted Temporal; Temporal Cloud не является обязательной зависимостью.
-- Persistence Temporal изолируется от бизнес-БД сервисов.
+- Persistence Temporal изолируется в отдельном PostgreSQL 16.16 cluster (базы `temporal` и `temporal_visibility`), отдельно от бизнес-БД PostgreSQL 18.7. Выбор PG16 учитывает матрицу регулярно тестируемых Temporal версий.
 - Версии серверных образов и SDK фиксируются.
 - Секреты не коммитятся и не встраиваются в образы.
 - Production backup/restore, HA, retention и upgrade-процедуры документируются до production rollout.
@@ -45,7 +45,7 @@ Temporal отвечает за:
 1. Temporal Server `1.32.3`, `admin-tools 1.32.3` и UI `2.60.1` закреплены в `infrastructure/versions.env`; schema tool и server обновляются согласованно.
 2. Rust SDK `1.0.0` — GA и закреплён точной версией для всех SDK crates в Cargo workspace.
 3. Локальный Compose использует поддерживаемый `temporalio/server`; deprecated `temporalio/auto-setup` не используется.
-4. Отдельный deployable `workflow-worker` регистрирует детерминированный infrastructure probe workflow; CLI starter запускает его и проверяет end-to-end результат.
+4. Отдельный deployable `workflow-worker` регистрирует детерминированный infrastructure probe workflow; CLI starter запускает его и проверяет end-to-end результат. Compose также идемпотентно регистрирует `default` namespace до старта worker.
 5. Первый бизнес-workflow определяется вместе с владельцем доменного сценария. Activities вызывают доменные API/ports и идемпотентны.
 6. Покрыть workflows/activities integration tests, retry, duplicate delivery, cancellation и recovery.
 7. До production зафиксировать operational SLO, persistence sizing, backup/restore и security model.
