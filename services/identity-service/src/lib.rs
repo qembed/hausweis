@@ -94,7 +94,9 @@ fn signing_key() -> Result<Ed25519KeyPair, String> {
         let encoded = env::var("IDENTITY_ED25519_PKCS8_BASE64").map_err(|_| "missing Identity signing key")?;
         STANDARD.decode(encoded).map_err(|e| format!("invalid PKCS#8 base64: {e}"))?
     };
-    Ed25519KeyPair::from_pkcs8(&der).map_err(|_| "invalid Ed25519 PKCS#8 key".into())
+    // OpenSSL genpkey emits PKCS#8 v1 (without the public key); ring's
+    // maybe_unchecked parser accepts v1 and v2 and derives the public key for v1.
+    Ed25519KeyPair::from_pkcs8_maybe_unchecked(&der).map_err(|_| "invalid Ed25519 PKCS#8 key".into())
 }
 
 pub fn jwks_document() -> Result<serde_json::Value, String> {
