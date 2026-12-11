@@ -13,6 +13,8 @@ services:
       ORGANIZATION_MIGRATOR_PASSWORD: ${ORGANIZATION_MIGRATOR_PASSWORD:?Set ORGANIZATION_MIGRATOR_PASSWORD in .env}
       ACCESS_DB_PASSWORD: ${ACCESS_DB_PASSWORD:?Set ACCESS_DB_PASSWORD in .env}
       ACCESS_MIGRATOR_PASSWORD: ${ACCESS_MIGRATOR_PASSWORD:?Set ACCESS_MIGRATOR_PASSWORD in .env}
+      HOUSE_PASSPORT_DB_PASSWORD: ${HOUSE_PASSPORT_DB_PASSWORD:?Set HOUSE_PASSPORT_DB_PASSWORD in .env}
+      HOUSE_PASSPORT_MIGRATOR_PASSWORD: ${HOUSE_PASSPORT_MIGRATOR_PASSWORD:?Set HOUSE_PASSPORT_MIGRATOR_PASSWORD in .env}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -32,6 +34,7 @@ services:
       - identity-service
       - organization-service
       - access-control-service
+      - house-passport-service
     ports:
       - "127.0.0.1:8088:80"
     volumes:
@@ -90,6 +93,25 @@ services:
     environment:
       DATABASE_URL: postgres://access_app:${ACCESS_DB_PASSWORD}@postgres:5432/access_db
       MIGRATOR_DATABASE_URL: postgres://access_migrator:${ACCESS_MIGRATOR_PASSWORD}@postgres:5432/access_db
+      HTTP_ADDR: 0.0.0.0:8080
+      AUTH_REQUIRED: "true"
+      AUTH_JWKS_JSON: ${IDENTITY_JWKS_JSON:?Set IDENTITY_JWKS_JSON in .env}
+      AUTH_ISSUER: ${IDENTITY_JWT_ISSUER:-https://api.hausweis.local}
+      AUTH_AUDIENCE: ${IDENTITY_JWT_AUDIENCE:-hausweis-api}
+      RUST_LOG: info
+
+  house-passport-service:
+    image: hausweis/house-passport-service:local
+    build:
+      context: ../..
+      dockerfile: services/house-passport-service/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://house_passport_app:${HOUSE_PASSPORT_DB_PASSWORD}@postgres:5432/house_passport_db
+      MIGRATOR_DATABASE_URL: postgres://house_passport_migrator:${HOUSE_PASSPORT_MIGRATOR_PASSWORD}@postgres:5432/house_passport_db
       HTTP_ADDR: 0.0.0.0:8080
       AUTH_REQUIRED: "true"
       AUTH_JWKS_JSON: ${IDENTITY_JWKS_JSON:?Set IDENTITY_JWKS_JSON in .env}
