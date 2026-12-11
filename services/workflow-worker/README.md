@@ -12,11 +12,13 @@ The default configuration is loaded through the Temporal Rust SDK environment co
 - namespace: `default` unless overridden in the SDK client configuration
 - task queue: `hausweis-platform-workflows`
 
-Run after starting the Compose stack:
+Run after starting the Compose stack. The worker is already running in Compose; from the host, start a probe workflow:
 
 ```bash
-cargo run -p hausweis-workflow-worker
+TEMPORAL_ADDRESS=127.0.0.1:7233 cargo run -p hausweis-workflow-worker --bin start-probe -- local-smoke
 ```
+
+Expected result: `workflow-worker-ready:local-smoke`. To run the worker outside Compose, set `TEMPORAL_ADDRESS=127.0.0.1:7233` and run `cargo run -p hausweis-workflow-worker`.
 
 The Compose stack builds and runs this worker automatically.
 
