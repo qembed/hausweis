@@ -5,7 +5,7 @@ use buffa::Message;
 use buffa_types::google::protobuf::Timestamp;
 use connectrpc::{ConnectError, RequestContext, Response, ServiceRequest, ServiceResult};
 use hausweis_proto::proto::hausweis::identity::v1::{
-    IdentityOutboxPayload, IdentityService,
+    AccountStatus, IdentityOutboxPayload, IdentityService,
     LoginRequest, LoginResponse, LogoutRequest, LogoutResponse,
     RefreshSessionRequest, RefreshSessionResponse, RegisterRequest, RegisterResponse,
     RequestPasswordResetRequest, RequestPasswordResetResponse, ResetPasswordRequest,
@@ -193,6 +193,7 @@ impl IdentityServiceImpl {
         tx.commit().await.map_err(|e| internal_db_error(e, "register commit"))?;
         Ok(Response::ok(RegisterResponse {
             user_id: user_id.to_string(),
+            account_status: AccountStatus::ACCOUNT_STATUS_PENDING_VERIFICATION.into(),
             created_at: Some(Timestamp::from_unix_secs(created_at as i64)),
             ..Default::default()
         }))
