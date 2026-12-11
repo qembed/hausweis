@@ -31,6 +31,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "Starting hAusWeis Temporal worker"
     );
 
-    Worker::new(&runtime, client, worker_options)?.run().await?;
+    let mut worker = Worker::new(&runtime, client, worker_options)?;
+    worker.run().await?;
     Ok(())
 }
