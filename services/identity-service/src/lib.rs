@@ -220,7 +220,7 @@ impl IdentityServiceImpl {
         let session_id = Uuid::new_v4();
         let refresh_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
         let (access_token, access_token_expires_at) = access_token(&user_id.to_string(), &session_id.to_string())?;
-        sqlx::query("INSERT INTO sessions (id,user_id,refresh_token_hash,expires_at) VALUES ($1,$2,$3,now() + ($4 * interval '1 day'))")
+        sqlx::query("INSERT INTO sessions (id,user_id,refresh_token_hash,expires_at) VALUES ($1,$2,$3,now() + make_interval(days => $4::int))")
             .bind(session_id).bind(user_id).bind(token_hash(&refresh_token)).bind(REFRESH_TOKEN_TTL_DAYS)
             .execute(&self.pool).await.map_err(|e| internal_db_error(e, "login create session"))?;
         Ok(Response::ok(LoginResponse {
@@ -259,7 +259,7 @@ impl IdentityServiceImpl {
         }
         let new_id = Uuid::new_v4();
         let new_refresh = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
-        sqlx::query("INSERT INTO sessions (id,user_id,refresh_token_hash,expires_at) VALUES ($1,$2,$3,now() + ($4 * interval '1 day'))")
+        sqlx::query("INSERT INTO sessions (id,user_id,refresh_token_hash,expires_at) VALUES ($1,$2,$3,now() + make_interval(days => $4::int))")
             .bind(new_id).bind(user_id).bind(token_hash(&new_refresh)).bind(REFRESH_TOKEN_TTL_DAYS)
             .execute(&mut *tx).await.map_err(|e| internal_db_error(e, "refresh create session"))?;
         sqlx::query("UPDATE sessions SET revoked_at=now(),replaced_by_session_id=$2 WHERE id=$1")
