@@ -45,7 +45,7 @@ Identity uses the existing Compose secrets and environment:
 
 - `DATABASE_URL`: restricted application role.
 - `MIGRATOR_DATABASE_URL`: dedicated migration role.
-- `IDENTITY_ED25519_PKCS8_PATH`: mounted PKCS#8 Ed25519 private key.
+- `IDENTITY_ED25519_PKCS8_PATH`: mounted PKCS#8 Ed25519 private key. The root entrypoint copies it to a private tmpfs file, then drops to UID/GID `10001` before starting the service.
 - `IDENTITY_JWT_KID`: key identifier published in JWKS.
 - `IDENTITY_JWT_ISSUER` / `IDENTITY_JWT_AUDIENCE`: JWT issuer/audience. Defaults match local Compose.
 
