@@ -1,0 +1,9 @@
+# Development-only Temporal dynamic config.
+# Do not copy this file into production without reviewing each override.
+limit.maxIDLength:
+  - value: 255
+  constraints: {}
+
+system.forceSearchAttributesCacheRefreshOnRead:
+  - value: true
+  constraints: {}
