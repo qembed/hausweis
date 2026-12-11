@@ -197,6 +197,12 @@ Typed config struct на сервис; никаких scattered env::var. Раз
 | Temporal Server | 1.32.3 | Поддерживаемый `temporalio/server`, PostgreSQL persistence |
 | Temporal admin-tools | 1.32.3 | Совпадает с server для schema setup/migrations |
 | Temporal Rust SDK | 1.4.0 | Последний stable GA релиз на 2026-12-11; все SDK crates закреплены одной точной версией |
+| Axum | 0.8.9 | Exact workspace dependency pin |
+| Tokio | 1.54.1 | Exact workspace dependency pin |
+| SQLx | 0.9.1 | Exact workspace dependency pin |
+| Serde / serde_json | 1.0.229 / 1.0.157 | Exact workspace dependency pins |
+| tracing / tracing-subscriber | 0.1.44 / 0.3.23 | Exact workspace dependency pins |
+| uuid / futures | 1.29.3 / 0.3.34 | Exact workspace dependency pins |
 | Temporal UI | 2.60.1 | Локальный Web UI |
 | Docker Compose | 5.7.0 | Рекомендуемая версия CLI; минимум v2.24.0 для нескольких --env-file |
 
