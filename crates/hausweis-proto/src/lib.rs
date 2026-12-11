@@ -50,6 +50,7 @@ mod tests {
             message_type: "identity.login".into(),
             protocol_version: 1,
             payload: vec![1, 2, 3],
+            ..Default::default()
         };
         let server = ServerFrame {
             message_id: "message-2".into(),
@@ -58,6 +59,7 @@ mod tests {
             message_type: "identity.login.result".into(),
             protocol_version: 1,
             payload: vec![4, 5, 6],
+            ..Default::default()
         };
 
         assert_eq!(
