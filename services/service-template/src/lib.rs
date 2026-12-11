@@ -1,7 +1,9 @@
 use axum::{Json, Router, routing::get};
-use hausweis_rpc::hausweis::infrastructure::v1::{
-    CheckReadinessRequest, CheckReadinessResponse, GetRuntimeInfoRequest, GetRuntimeInfoResponse,
-    runtime_service_server::RuntimeService as RuntimeServiceTrait,
+use hausweis_rpc::{
+    hausweis::infrastructure::v1::runtime_service_server::RuntimeService as RuntimeServiceTrait,
+    proto::hausweis::infrastructure::v1::{
+        CheckReadinessRequest, CheckReadinessResponse, GetRuntimeInfoRequest, GetRuntimeInfoResponse,
+    },
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, postgres::PgPoolOptions};
@@ -55,7 +57,10 @@ impl RuntimeServiceTrait for RuntimeServiceImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hausweis_rpc::hausweis::infrastructure::v1::runtime_service_server::RuntimeService;
+    use hausweis_rpc::{
+        hausweis::infrastructure::v1::runtime_service_server::RuntimeService,
+        proto::hausweis::infrastructure::v1::CheckReadinessRequest,
+    };
 
     #[tokio::test]
     async fn runtime_service_reports_readiness() {
