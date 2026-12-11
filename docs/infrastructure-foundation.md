@@ -235,7 +235,7 @@ Rust crate dependencies в корневом `Cargo.toml` закреплены т
 
 ### 10.2. Оркестрация взаимодействия сервисов
 
-- Синхронный request/response: REST/JSON через Axum и API Gateway.
+- Синхронный request/response между backend-сервисами: gRPC + Protobuf (Tonic). Browser ↔ Gateway: WebSocket binary frames + Protobuf.
 - Асинхронные доменные события и фоновые сообщения: NATS JetStream.
 - Надёжная публикация: Transactional Outbox.
 - Надёжная обработка: Inbox/idempotency, explicit ack, bounded retries и DLQ/quarantine convention.
@@ -260,7 +260,7 @@ Temporal управляет последовательностью шагов, d
 |---|---|---|
 | Локальная инфраструктура и первый deploy | Docker Compose | Принято |
 | Оркестрация контейнеров в масштабе | Kubernetes | Позднее, по необходимости |
-| Синхронные запросы | Axum REST/JSON | Принято |
+| Синхронные запросы | gRPC + Protobuf (Tonic) | Принято |
 | Асинхронные события | NATS JetStream | Принято |
 | Надёжная публикация/обработка | Outbox + Inbox + idempotency | Обязательно |
 | Долгие workflow | Temporal self-hosted + Rust SDK | Включён в Compose; worker foundation реализован |
