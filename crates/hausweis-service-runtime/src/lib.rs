@@ -1,7 +1,7 @@
 use std::{error::Error, net::SocketAddr, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
 
 use axum::{Json, Router as AxumRouter, body::Body, extract::State, http::{Request, StatusCode}, middleware::{from_fn_with_state, Next}, response::{IntoResponse, Response as HttpResponse}, routing::get};
-use hausweis_auth_context::{JwtVerifier, VerifiedActorContext};
+use hausweis_auth_context::{JwtVerifier};
 use connectrpc::{
     RequestContext, Response, Router as ConnectRouter, ServiceRequest, ServiceResult,
 };
