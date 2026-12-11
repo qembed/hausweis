@@ -15,7 +15,7 @@ hausweis/
 │   ├── organization/
 │   ├── access-control/
 │   └── workflow-worker/
-├── gateway/
+├── infrastructure/nginx/
 ├── frontend/
 │   ├── customer-spa/
 │   ├── contractor-spa/
@@ -26,7 +26,7 @@ hausweis/
 │   ├── config/
 │   ├── observability/
 │   ├── messaging/
-│   ├── auth-context/
+│   ├── hausweis-auth-context/
 │   └── api-types/
 ├── proto/
 │   ├── hausweis/transport/v1/
@@ -147,7 +147,7 @@ infrastructure (SQLx/NATS/crypto) -> application ports + domain
 - config — typed environment parsing/validation;
 - observability — tracing, request IDs, metrics conventions;
 - messaging — event envelope и generic outbox/NATS primitives;
-- auth-context — verified actor/subject/scope claims, но не бизнес-политики;
+- hausweis-auth-context — verified actor/subject/scope claims, но не бизнес-политики;
 - api-types — стабильные технические primitives.
 
 Доменные модели и payload конкретного сервиса остаются у владельца; публичные схемы событий хранятся в contracts/events. Shared crate не должен превращать микросервисы в distributed monolith.
@@ -304,7 +304,7 @@ Temporal управляет последовательностью шагов, d
 
 ### Authentication hot path
 
-Gateway и каждый доменный сервис локально проверяют JWT с помощью общего `auth-context` crate и JWKS cache. Identity не вызывается на каждом запросе. ACL decision cache использует `policy_version`; изменения политик публикуются как события для invalidation. Для чувствительных действий и немедленного отзыва допускается online decision. Локальные проверки resource ownership/state обязательны независимо от Gateway и ACL.
+NGINX маршрутизирует edge traffic; каждый защищённый сервис локально проверяет JWT с помощью `hausweis-auth-context`. На текущем baseline JWKS snapshot поставляется через deployment configuration; online refresh/cache и автоматическая ротация ключей остаются следующим security increment. Identity не вызывается на каждом запросе. ACL decision cache использует `policy_version`; изменения политик публикуются как события для invalidation. Для чувствительных действий и немедленного отзыва допускается online decision. Локальные проверки resource ownership/state обязательны независимо от Gateway и ACL.
 
 ### NATS / Temporal boundary
 
