@@ -46,6 +46,7 @@ jobs:
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml config --quiet
           python -m json.tool contracts/events/event-envelope.v1.schema.json > /dev/null
       - name: Boot local infrastructure and execute Temporal workflow
+        timeout-minutes: 10
         run: |
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml up -d --build
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml exec -T postgres sh -ec '
