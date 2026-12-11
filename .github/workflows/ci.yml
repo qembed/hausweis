@@ -68,18 +68,25 @@ jobs:
       - name: Validate Compose interpolation and schema
         run: |
           cp .env.example .env
+          openssl genpkey -algorithm ED25519 -out /tmp/identity-ed25519.pem
+          openssl pkcs8 -topk8 -nocrypt -in /tmp/identity-ed25519.pem -outform DER -out /tmp/identity-ed25519.pk8
+          PUBLIC_KEY="$(openssl pkey -in /tmp/identity-ed25519.pem -pubout -outform DER | tail -c 32 | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+          sed -i "s|/absolute/path/to/identity-ed25519.pk8|/tmp/identity-ed25519.pk8|" .env
+          JWKS="{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"kid\":\"hausweis-local-1\",\"x\":\"$PUBLIC_KEY\"}]}"
+          sed -i "s|replace-with-matching-public-jwks-json|$JWKS|" .env
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml config --quiet
       - name: Boot local infrastructure and execute Temporal workflow
         timeout-minutes: 10
         run: |
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml up -d --build
-          for port in 8081 8082 8083; do
-            for attempt in $(seq 1 30); do
-              if curl -fsS "http://127.0.0.1:${port}/readyz" >/dev/null; then break; fi
-              sleep 2
-            done
-            curl -fsS "http://127.0.0.1:${port}/readyz" >/dev/null
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8088/healthz >/dev/null && curl -fsS http://127.0.0.1:8088/.well-known/jwks.json >/dev/null; then break; fi
+            sleep 2
           done
+          curl -fsS http://127.0.0.1:8088/healthz >/dev/null
+          curl -fsS http://127.0.0.1:8088/.well-known/jwks.json | grep -q '"kty":"OKP"'
+          AUTH_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/proto' http://127.0.0.1:8088/hausweis.organization.v1.OrganizationService/CreateOrganization)"
+          test "$AUTH_STATUS" = "401"
           # Centrifugo v6 does not expose a public HTTP health route by default.
           # Verify the container remains running and Redis responds to commands.
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml ps --status running centrifugo | grep -q centrifugo
@@ -104,7 +111,7 @@ jobs:
         if: failure()
         run: |
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml ps -a
-          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml logs --no-color postgres identity-service organization-service access-control-service temporal-postgres temporal-schema temporal temporal-namespace nats redis centrifugo workflow-worker
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml logs --no-color postgres api-gateway identity-service organization-service access-control-service temporal-postgres temporal-schema temporal temporal-namespace nats redis centrifugo workflow-worker
       - name: Validate shell scripts
         run: |
           bash -n infrastructure/postgres/init-databases.sh

@@ -25,6 +25,19 @@ services:
       retries: 20
       start_period: 10s
 
+  api-gateway:
+    image: ${NGINX_IMAGE:-nginx:1.29.4-alpine}
+    restart: unless-stopped
+    depends_on:
+      - identity-service
+      - organization-service
+      - access-control-service
+    ports:
+      - "127.0.0.1:8088:80"
+    volumes:
+      - ../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../nginx/proxy_params:/etc/nginx/proxy_params:ro
+
   identity-service:
     image: hausweis/identity-service:local
     build:
@@ -34,13 +47,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    secrets:
+      - identity_ed25519_pkcs8
     environment:
       DATABASE_URL: postgres://identity_app:${IDENTITY_DB_PASSWORD}@postgres:5432/identity_db
       MIGRATOR_DATABASE_URL: postgres://identity_migrator:${IDENTITY_MIGRATOR_PASSWORD}@postgres:5432/identity_db
       HTTP_ADDR: 0.0.0.0:8080
+      IDENTITY_ED25519_PKCS8_PATH: /run/secrets/identity_ed25519_pkcs8
+      IDENTITY_JWT_KID: ${IDENTITY_JWT_KID:-hausweis-dev-1}
       RUST_LOG: info
-    ports:
-      - "127.0.0.1:8081:8080"
 
   organization-service:
     image: hausweis/organization-service:local
@@ -55,9 +70,11 @@ services:
       DATABASE_URL: postgres://organization_app:${ORGANIZATION_DB_PASSWORD}@postgres:5432/organization_db
       MIGRATOR_DATABASE_URL: postgres://organization_migrator:${ORGANIZATION_MIGRATOR_PASSWORD}@postgres:5432/organization_db
       HTTP_ADDR: 0.0.0.0:8080
+      AUTH_REQUIRED: "true"
+      AUTH_JWKS_JSON: ${IDENTITY_JWKS_JSON:?Set IDENTITY_JWKS_JSON in .env}
+      AUTH_ISSUER: ${IDENTITY_JWT_ISSUER:-https://api.hausweis.local}
+      AUTH_AUDIENCE: ${IDENTITY_JWT_AUDIENCE:-hausweis-api}
       RUST_LOG: info
-    ports:
-      - "127.0.0.1:8082:8080"
 
   access-control-service:
     image: hausweis/access-control-service:local
@@ -72,9 +89,11 @@ services:
       DATABASE_URL: postgres://access_app:${ACCESS_DB_PASSWORD}@postgres:5432/access_db
       MIGRATOR_DATABASE_URL: postgres://access_migrator:${ACCESS_MIGRATOR_PASSWORD}@postgres:5432/access_db
       HTTP_ADDR: 0.0.0.0:8080
+      AUTH_REQUIRED: "true"
+      AUTH_JWKS_JSON: ${IDENTITY_JWKS_JSON:?Set IDENTITY_JWKS_JSON in .env}
+      AUTH_ISSUER: ${IDENTITY_JWT_ISSUER:-https://api.hausweis.local}
+      AUTH_AUDIENCE: ${IDENTITY_JWT_AUDIENCE:-hausweis-api}
       RUST_LOG: info
-    ports:
-      - "127.0.0.1:8083:8080"
 
   nats:
     image: ${NATS_IMAGE:-nats:2.15.3-alpine}
@@ -231,6 +250,10 @@ services:
       TEMPORAL_NAMESPACE: default
     entrypoint: ["/usr/local/bin/hausweis-workflow-probe"]
     command: ["compose-smoke"]
+
+secrets:
+  identity_ed25519_pkcs8:
+    file: ${IDENTITY_ED25519_PKCS8_FILE:?Set IDENTITY_ED25519_PKCS8_FILE in .env}
 
 volumes:
   postgres_data:

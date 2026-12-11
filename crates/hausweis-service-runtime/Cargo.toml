@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+hausweis-auth-context = { path = "../hausweis-auth-context" }
 axum.workspace = true
 connectrpc = { workspace = true, features = ["axum"] }
 hausweis-rpc = { path = "../hausweis-rpc" }

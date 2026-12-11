@@ -25,7 +25,7 @@ Centrifugo must not be configured with its NATS broker. The NATS integration is 
 
 ## Authentication and rollout gates
 
-Compose points Centrifugo at the Identity JWKS URL `/.well-known/jwks.json`. The Identity endpoint and the token-issuing Connect handlers are not yet implemented in the current Identity scaffold. Authenticated browser traffic must remain disabled until those handlers, ACL-backed subscription-token issuance, key rotation and active revocation are implemented and tested.
+Compose points Centrifugo at the Identity JWKS URL `/.well-known/jwks.json`. The Identity JWKS endpoint is now implemented and returns the public Ed25519 signing key. Token-issuing Connect handlers, ACL-backed subscription-token issuance, automated key rotation and active revocation are not yet implemented. Authenticated browser subscriptions must remain disabled until those flows are implemented and tested.
 
 The namespace list and history limits are initial defaults, not a substitute for authorization. Subscription JWTs must be issued only after ACL authorization for the exact channel. Browser clients must not be allowed to publish business events directly.
 
