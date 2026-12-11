@@ -114,7 +114,7 @@ flowchart TB
   HP -. telemetry .-> OTEL
 ~~~
 
-Схема — целевая карта. MVP deployment set: Identity, Organization, Access Control, Gateway, PostgreSQL, NATS, Temporal Server и Temporal Workflow Worker; structured stdout logs и health endpoints обязательны, OpenTelemetry Collector/Prometheus/Grafana подключаются отдельным observability backlog. Organization и Access Control остаются отдельными deployable-сервисами с собственными БД. Temporal persistence (temporal и temporal_visibility) изолирована от бизнес-БД. House Passport добавляется следующим продуктовым сервисом. Остальные домены вводятся по мере появления сквозных сценариев.
+Схема — целевая карта. Начальный deployable baseline: Identity, Organization, Access Control, Gateway, NATS, бизнес PostgreSQL, отдельный Temporal PostgreSQL, Temporal Server, Temporal UI и Rust Workflow Worker. Organization и Access Control с первого дня — отдельные процессы/images, собственные БД, runtime/migrator роли, миграции и CI; объединять их в один deployable запрещено. Structured stdout logs и health endpoints обязательны. OpenTelemetry Collector/Prometheus подключаются по отдельному observability backlog; Grafana имеет статус planned до появления метрик и дашбордов. Temporal persistence (`temporal`, `temporal_visibility`) изолирована от бизнес-БД. House Passport добавляется следующим продуктовым сервисом; остальные домены вводятся вертикальными срезами.
 
 ## 4. MVP deployables и ответственность
 
@@ -277,6 +277,8 @@ sequenceDiagram
 - Для длительных многошаговых процессов с таймерами, ожиданием человека, retry и компенсациями используется Temporal Workflow. NATS остаётся транспортом событий и независимых реакций; один бизнес-процесс не должен одновременно оркестрироваться Temporal и NATS choreography.
 - Temporal хранит execution history и orchestration state; доменные сущности и бизнес-инварианты остаются в БД сервисов-владельцев. Temporal persistence использует отдельные БД temporal и temporal_visibility.
 - Realtime не хранит connections, subscriptions или delivery offsets в PostgreSQL: активные соединения и эфемерные подписки — в памяти процесса, durable offsets — в JetStream. Долговременные пользовательские уведомления принадлежат Notification Service.
+
+Примечание к схеме: стрелка Gateway → Identity обозначает маршрутизацию публичных Identity API (регистрация, login, refresh и т. п.), а не синхронную проверку токена при каждом запросе. Проверка JWT выполняется локально в Gateway и доменном сервисе; ACL вызывается по cache miss или для чувствительных операций, как показано в sequence diagram ниже.
 
 ## 9. Security baseline
 
