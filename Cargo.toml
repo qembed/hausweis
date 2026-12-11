@@ -18,10 +18,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 
-# Temporal Rust SDK is GA; keep all SDK crates on the same exact release.
-temporalio-sdk = "=1.0.0"
-temporalio-client = "=1.0.0"
-temporalio-common = "=1.0.0"
-temporalio-macros = "=1.0.0"
-temporalio-workflow = "=1.0.0"
+# Temporal Rust SDK is GA; pin all SDK crates to the latest verified stable release 1.4.0.
+temporalio-sdk = "=1.4.0"
+temporalio-client = "=1.4.0"
+temporalio-common = "=1.4.0"
+temporalio-macros = "=1.4.0"
+temporalio-workflow = "=1.4.0"
 futures = "0.3"
