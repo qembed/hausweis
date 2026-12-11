@@ -88,6 +88,7 @@ services:
       POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:?Set TEMPORAL_DB_PASSWORD in .env}
       POSTGRES_SEEDS: temporal-postgres
       BIND_ON_IP: 0.0.0.0
+      NUM_HISTORY_SHARDS: 4
     ports:
       - "127.0.0.1:7233:7233"
     healthcheck:
