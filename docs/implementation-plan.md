@@ -4,9 +4,9 @@
 
 **Статус:** целевая архитектура и план реализации.  
 **Архитектура:** микросервисная система с доменными границами и независимым владением данными.  
-**Backend:** Rust, Tokio, Axum, PostgreSQL, gRPC + Protobuf.  
+**Backend:** Rust, Tokio, Axum, PostgreSQL, ConnectRPC + Protobuf.  
 **Frontend:** FrameWork Dominator.  
-**Интеграция:** gRPC + Protobuf, NATS JetStream + Protobuf events, Temporal.  
+**Интеграция:** ConnectRPC + Protobuf, NATS JetStream + Protobuf events, Temporal.  
 **Визуальный язык:** инженерная чертёжная доска.
 
 ---
@@ -40,7 +40,7 @@ hAusWeis — не просто CRM для строительных компан�
 1. **Domain ownership.** У каждой сущности есть один сервис-владелец. Другие сервисы не читают его таблицы напрямую.
 2. **Database per service.** Логическая изоляция данных обязательна с первого дня. На раннем этапе базы могут находиться в одном PostgreSQL-кластере, но иметь отдельные базы/схемы, роли и миграции.
 3. **API-first contracts.** HTTP API и события версионируются и документируются до интеграции потребителей.
-4. **Service communication.** gRPC + Protobuf — внутренние синхронные вызовы; NATS JetStream + Protobuf — транспорт доменных событий и независимых реакций. Temporal — оркестратор длительных процессов с таймерами, ожиданием внешних решений, retry и компенсациями. Один бизнес-процесс не реализуется одновременно как Temporal workflow и NATS choreography; распределённые транзакции запрещены.
+4. **Service communication.** ConnectRPC + Protobuf — внутренние синхронные вызовы; NATS JetStream + Protobuf — транспорт доменных событий и независимых реакций. Temporal — оркестратор длительных процессов с таймерами, ожиданием внешних решений, retry и компенсациями. Один бизнес-процесс не реализуется одновременно как Temporal workflow и NATS choreography; распределённые транзакции запрещены.
 5. **Transactional Outbox / Inbox.** Публикация события не должна теряться при сбое между commit в БД и отправкой в брокер.
 6. **Idempotency.** Повторная доставка команды или события не должна создавать дубликаты бизнес-эффектов.
 7. **Tenant isolation.** Контекст клиента, организации и паспорта проверяется на стороне каждого сервиса.
@@ -58,7 +58,7 @@ hAusWeis — не просто CRM для строительных компан�
 | SQL access | SQLx |
 | Database | PostgreSQL |
 | Migrations | SQLx migrations |
-| Internal RPC | gRPC + Protobuf (Tonic) |
+| Internal RPC | ConnectRPC + Protobuf (Tonic) |
 | Client realtime | WebSocket binary frames + Protobuf |
 | Event transport | NATS JetStream + Protobuf |
 | Contract source | Shared `.proto` + Buf |
@@ -369,7 +369,7 @@ Realtime Service — единый edge-сервис доставки событ�
 
 - Клиент хранит последний подтверждённый cursor/sequence.
 - После reconnect клиент повторно проходит аутентификацию и авторизацию подписок.
-- Realtime сообщает доступный диапазон событий или необходимость обновить snapshot через gRPC API.
+- Realtime сообщает доступный диапазон событий или необходимость обновить snapshot через ConnectRPC API.
 - Не обещать exactly-once доставку. Применяется at-least-once с дедупликацией.
 - Presence — эфемерное состояние с TTL, не бизнес-факт и не часть паспорта.
 - Connections и subscriptions хранятся в памяти экземпляра Realtime; delivery offsets принадлежат JetStream durable consumers. PostgreSQL для эфемерного состояния не используется.

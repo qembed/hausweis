@@ -15,7 +15,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("cargo:rerun-if-changed={proto}");
     }
 
-    let mut config = prost_build::Config::new();
-    config.compile_protos(&protos, &[proto_root])?;
+    connectrpc_build::Config::new()
+        .files(&protos)
+        .includes(&[proto_root])
+        .generate_json(false)
+        .include_file("_connectrpc.rs")
+        .compile()?;
+
     Ok(())
 }

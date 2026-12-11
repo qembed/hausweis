@@ -1,25 +1,7 @@
-//! Generated Tonic clients and servers for backend-only gRPC transport.
-pub use hausweis_proto as proto;
+//! Compatibility façade for generated ConnectRPC contracts.
+//!
+//! Generated messages and service traits live together in hausweis-proto so
+//! native services and Rust/WASM clients share identical Buffa message types.
 
-pub mod hausweis {
-    pub mod access {
-        pub mod v1 {
-            include!(concat!(env!("OUT_DIR"), "/hausweis.access.v1.rs"));
-        }
-    }
-    pub mod identity {
-        pub mod v1 {
-            include!(concat!(env!("OUT_DIR"), "/hausweis.identity.v1.rs"));
-        }
-    }
-    pub mod infrastructure {
-        pub mod v1 {
-            include!(concat!(env!("OUT_DIR"), "/hausweis.infrastructure.v1.rs"));
-        }
-    }
-    pub mod organization {
-        pub mod v1 {
-            include!(concat!(env!("OUT_DIR"), "/hausweis.organization.v1.rs"));
-        }
-    }
-}
+pub use hausweis_proto::proto;
+pub use hausweis_proto::proto::hausweis;

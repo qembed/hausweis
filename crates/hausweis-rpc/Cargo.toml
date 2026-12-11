@@ -8,8 +8,3 @@ publish = false
 
 [dependencies]
 hausweis-proto = { path = "../hausweis-proto" }
-tonic.workspace = true
-tonic-prost.workspace = true
-
-[build-dependencies]
-tonic-prost-build.workspace = true
