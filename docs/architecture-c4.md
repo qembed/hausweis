@@ -2,14 +2,14 @@
 
 **Статус:** архитектурная база MVP.  
 **Стиль:** domain-oriented microservices, event-driven integration.  
-**Backend:** Rust, Tokio, Axum, SQLx, PostgreSQL. **Messaging:** NATS JetStream. **Realtime:** WebSocket + MessagePack. **Frontend:** три Rust/WASM SPA на Dominator + futures-signals (FRP).
+**Backend:** Rust, Tokio, Axum, SQLx, PostgreSQL. **Contracts/serialization:** Protocol Buffers (Protobuf) from shared `.proto` sources. **Internal RPC:** gRPC. **Messaging:** NATS JetStream + Protobuf events. **Realtime:** WebSocket binary frames + Protobuf envelopes. **Frontend:** три Rust/WASM SPA на Dominator + futures-signals (FRP).
 
 ## 1. Архитектурные решения
 
 1. Каждый сервис — независимый deployable с собственным доменом, API, миграциями, данными и CI-проверками.
 2. Начинаем с малого набора MVP-сервисов. Целевая карта из implementation-plan.md — roadmap, не список сервисов для одновременного запуска.
 3. PostgreSQL на старте может быть одним кластером, но у каждого сервиса отдельная БД, runtime-role, миграции и backup boundary. Никаких межсервисных SQL JOIN.
-4. REST — для немедленного request/response; NATS JetStream — транспорт событий и независимых реакций; Temporal — durable orchestration долгих бизнес-процессов.
+4. gRPC + Protobuf — синхронные вызовы между backend-сервисами; NATS JetStream + Protobuf — асинхронные события; Temporal — durable orchestration долгих бизнес-процессов. Публичные HTTP/JSON endpoints допускаются только как внешняя boundary-интеграция.
 5. События публикуются через Transactional Outbox; потребители используют Inbox/idempotency.
 6. Gateway отвечает за edge concerns, но не заменяет авторизацию в сервисах.
 7. Каждый сервис проверяет доступ к принадлежащим ему ресурсам. UUID не является доказательством доступа.
@@ -59,7 +59,7 @@ flowchart TB
   PROJ[Project Service]
   CON[Construction Service]
   DOC[Document Service]
-  RT[Realtime Service<br/>WebSocket + MessagePack]
+  RT[Realtime Service<br/>WebSocket + Protobuf]
   TW[Temporal Workflow Worker<br/>Rust SDK]
   TS[Temporal Server]
   NOT[Notification Service]
@@ -72,17 +72,17 @@ flowchart TB
   C --> GW
   O --> GW
   A --> GW
-  C <-->|WebSocket| RT
-  O <-->|WebSocket| RT
-  A <-->|WebSocket| RT
-  GW --> I
-  GW --> ORG
-  GW --> ACL
-  GW --> HP
-  GW --> LAND
-  GW --> PROJ
-  GW --> CON
-  GW --> DOC
+  C <-->|WebSocket / Protobuf| RT
+  O <-->|WebSocket / Protobuf| RT
+  A <-->|WebSocket / Protobuf| RT
+  GW -->|gRPC / Protobuf| I
+  GW -->|gRPC / Protobuf| ORG
+  GW -->|gRPC / Protobuf| ACL
+  GW -->|gRPC / Protobuf| HP
+  GW -->|gRPC / Protobuf| LAND
+  GW -->|gRPC / Protobuf| PROJ
+  GW -->|gRPC / Protobuf| CON
+  GW -->|gRPC / Protobuf| DOC
   I --- DB
   ORG --- DB
   ACL --- DB
