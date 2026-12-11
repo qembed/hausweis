@@ -58,9 +58,11 @@ hAusWeis — не просто CRM для строительных компан�
 | SQL access | SQLx |
 | Database | PostgreSQL |
 | Migrations | SQLx migrations |
-| External API | REST/JSON + OpenAPI |
-| Client realtime | WebSocket + MessagePack |
-| Serialization | Serde |
+| Internal RPC | gRPC + Protobuf (Tonic) |
+| Client realtime | WebSocket binary frames + Protobuf |
+| Event transport | NATS JetStream + Protobuf |
+| Contract source | Shared `.proto` + Buf |
+| External integrations | REST/JSON + OpenAPI only when required by provider |
 | Event broker | NATS JetStream |
 | Cache / ephemeral state | Redis — по необходимости |
 | Object storage | S3-compatible storage |
