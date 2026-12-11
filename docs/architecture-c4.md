@@ -114,7 +114,7 @@ flowchart TB
   HP -. telemetry .-> OTEL
 ~~~
 
-Схема — целевая карта. **Целевой MVP deployable set:** Identity, Organization, Access Control, Gateway, NATS, бизнес PostgreSQL, отдельный Temporal PostgreSQL, Temporal Server, Temporal UI и Rust Workflow Worker. Organization и Access Control с первого дня проектируются и выпускаются как отдельные процессы/images, с собственными БД, runtime/migrator ролями, миграциями и CI; объединять их в один deployable запрещено. Текущий Compose поднимает инфраструктурный слой и Temporal worker; образы доменных сервисов подключаются по мере готовности их skeletons. Structured stdout logs и health endpoints обязательны. OpenTelemetry Collector/Prometheus подключаются по отдельному observability backlog; Grafana имеет статус planned до появления метрик и дашбордов. Temporal persistence (`temporal`, `temporal_visibility`) изолирована от бизнес-БД. House Passport добавляется следующим продуктовым сервисом; остальные домены вводятся вертикальными срезами.
+Схема — целевая карта. **Целевой MVP deployable set:** Identity, Organization, Access Control, NGINX Gateway, NATS, бизнес PostgreSQL, отдельный Temporal PostgreSQL, Temporal Server, Temporal UI и Rust Workflow Worker. Organization и Access Control с первого дня проектируются и выпускаются как отдельные процессы/images, с собственными БД, runtime/migrator ролями, миграциями и CI; объединять их в один deployable запрещено. Текущий Compose поднимает инфраструктурный слой и Temporal worker; образы доменных сервисов подключаются по мере готовности их skeletons. Structured stdout logs и health endpoints обязательны. OpenTelemetry Collector/Prometheus подключаются по отдельному observability backlog; Grafana имеет статус planned до появления метрик и дашбордов. Temporal persistence (`temporal`, `temporal_visibility`) изолирована от бизнес-БД. House Passport добавляется следующим продуктовым сервисом; остальные домены вводятся вертикальными срезами.
 
 ## 4. MVP deployables и ответственность
 
@@ -228,7 +228,7 @@ sequenceDiagram
   actor User
   participant GW as Gateway
   participant S as Domain service
-  participant JWKS as Cached JWKS / auth-context
+  participant JWKS as Provisioned JWKS snapshot / auth-context
   participant ACL as Access Control
   User->>GW: Request + access JWT
   GW->>GW: Verify signature, iss, aud, exp
@@ -272,11 +272,11 @@ Buf lint и wire-compatibility checks обязательны в CI. Номера
 - Temporal хранит execution history и orchestration state; доменные сущности и бизнес-инварианты остаются в БД сервисов-владельцев. Temporal persistence использует отдельные БД temporal и temporal_visibility.
 - Realtime не хранит connections, subscriptions или delivery offsets в PostgreSQL: активные соединения и эфемерные подписки — в памяти процесса, durable offsets — в JetStream. Долговременные пользовательские уведомления принадлежат Notification Service.
 
-Примечание к схеме: стрелка Gateway → Identity обозначает маршрутизацию публичных Identity API (регистрация, login, refresh и т. п.), а не синхронную проверку токена при каждом запросе. Проверка JWT выполняется локально в Gateway и доменном сервисе; ACL вызывается по cache miss или для чувствительных операций, как показано в sequence diagram §6.
+Примечание к схеме: стрелка Gateway → Identity обозначает маршрутизацию публичных Identity API (регистрация, login, refresh и т. п.), а не синхронную проверку токена при каждом запросе. NGINX не проверяет JWT; проверка выполняется локально в каждом защищённом backend service; ACL вызывается по cache miss или для чувствительных операций, как показано в sequence diagram §6.
 
 ## 9. Security baseline
 
-TLS на ingress; service identity внутри сети; Argon2id; короткоживущие access JWT; refresh rotation и reuse detection; MFA для platform admin и настоятельно рекомендуется для organization admin; rate limits на login/reset/invitation; CORS allowlist; CSRF защита при cookie auth. Gateway и каждый доменный сервис локально проверяют JWT через общий auth-context crate и кэш JWKS; Identity не находится на hot path каждого запроса. ACL предоставляет версионируемые decisions: сервисы кэшируют решения по policy_version, но для чувствительных операций выполняют актуальную проверку. Каждый сервис независимо проверяет actor/scope/resource и состояние своего ресурса. Авторизуется каждая WebSocket subscription; секреты не попадают в логи; privilege grants, moderation и membership changes аудируются.
+TLS на ingress; service identity внутри сети; Argon2id; короткоживущие access JWT; refresh rotation и reuse detection; MFA для platform admin и настоятельно рекомендуется для organization admin; rate limits на login/reset/invitation; CORS allowlist; CSRF защита при cookie auth. NGINX не проверяет JWT. Каждый защищённый backend service проверяет JWT через общий hausweis-auth-context; текущий deployment baseline передаёт JWKS snapshot через конфигурацию, online refresh/cache будет следующим security increment; Identity не находится на hot path каждого запроса. ACL предоставляет версионируемые decisions: сервисы кэшируют решения по policy_version, но для чувствительных операций выполняют актуальную проверку. Каждый сервис независимо проверяет actor/scope/resource и состояние своего ресурса. Авторизуется каждая WebSocket subscription; секреты не попадают в логи; privilege grants, moderation и membership changes аудируются.
 
 ## 10. Observability
 
