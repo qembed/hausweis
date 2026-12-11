@@ -1,10 +1,10 @@
 use std::error::Error;
 
+use hausweis_workflow_worker::PlatformProbeWorkflow;
 use temporalio_client::{
     Client, ClientOptions, Connection, GetWorkflowResultOptions, WorkflowOptions,
     envconfig::LoadClientConfigProfileOptions,
 };
-use hausweis_workflow_worker::PlatformProbeWorkflow;
 use uuid::Uuid;
 
 #[tokio::main]
