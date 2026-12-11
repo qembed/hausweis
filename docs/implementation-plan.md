@@ -183,7 +183,8 @@ PostgreSQL databases per service · Object Storage · Redis (optional)
 - Membership — связь пользователя с организацией.
 - Employee Profile — рабочий профиль пользователя в организации.
 - Specialization — одна или несколько профессиональных специализаций.
-- Organization Role — права сотрудника внутри организации (owner, company_admin, moderator, project_manager, employee).
+- Organization Role — права сотрудника внутри организации (owner, company_admin, moderator, project_manager, employee); ACL хранит соответствующий scoped role binding.
+- При создании организации Organization фиксирует owner membership и публикует organization.created через Outbox; Access Control независимо и идемпотентно создаёт owner binding по событию.
 - Project Assignment — назначение сотрудника/организации на конкретный паспорт, этап или задачу.
 - Project Permissions — ограниченные права в рамках конкретного паспорта.
 
