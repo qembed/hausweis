@@ -19,6 +19,7 @@ jobs:
     outputs:
       identity: ${{ steps.filter.outputs.identity }}
       platform: ${{ steps.filter.outputs.platform }}
+      passport: ${{ steps.filter.outputs.passport }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,10 +33,14 @@ jobs:
               - 'Cargo.lock'
               - 'services/identity-service/**'
               - 'proto/hausweis/identity/**'
-              - 'crates/hausweis-proto/**'
               - 'crates/hausweis-service-runtime/**'
               - 'infrastructure/compose/docker-compose.yml'
               - '.env.example'
+            passport:
+              - 'proto/hausweis/passport/**'
+              - 'crates/hausweis-proto/build.rs'
+              - 'crates/hausweis-proto/Cargo.toml'
+              - 'crates/hausweis-proto/src/**'
               - '.github/workflows/ci.yml'
             platform:
               - 'crates/hausweis-auth-context/**'
@@ -128,6 +133,31 @@ jobs:
         if: failure()
         run: docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml logs --no-color
 
+  passport-contracts:
+    needs: changes
+    if: needs.changes.outputs.passport == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libprotobuf-dev pkg-config
+      - name: Install Buf
+        uses: bufbuild/buf-setup-action@v1
+        with:
+          version: 1.50.0
+      - name: Lint Protobuf contracts
+        run: buf lint proto
+      - name: Check backward compatibility
+        if: github.event_name == 'pull_request'
+        run: |
+          git branch "${{ github.base_ref }}" "origin/${{ github.base_ref }}" 2>/dev/null || true
+          buf breaking proto --against ".git#branch=${{ github.base_ref }},subdir=proto"
+      - name: Check generated Protobuf and ConnectRPC bindings
+        run: cargo check -p hausweis-proto
+      - name: Test Protobuf round trips
+        run: cargo test -p hausweis-proto
   identity-rust:
     needs: changes
     if: needs.changes.outputs.identity == 'true'

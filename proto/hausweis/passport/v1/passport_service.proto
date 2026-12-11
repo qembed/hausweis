@@ -1,0 +1,100 @@
+syntax = "proto3";
+
+package hausweis.passport.v1;
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+service HousePassportService {
+  // Owner is always derived from the verified authenticated actor.
+  rpc CreatePassport(CreatePassportRequest) returns (CreatePassportResponse);
+  // Requires owner or delegated passport read permission.
+  rpc GetPassport(GetPassportRequest) returns (GetPassportResponse);
+  // Lists passports owned by the authenticated customer.
+  rpc ListMyPassports(ListMyPassportsRequest) returns (ListMyPassportsResponse);
+  // Updates editable metadata with optimistic concurrency.
+  rpc UpdatePassport(UpdatePassportRequest) returns (UpdatePassportResponse);
+  // Archives without deleting the passport history.
+  rpc ArchivePassport(ArchivePassportRequest) returns (ArchivePassportResponse);
+}
+
+enum PassportStatus {
+  PASSPORT_STATUS_UNSPECIFIED = 0;
+  PASSPORT_STATUS_ACTIVE = 1;
+  PASSPORT_STATUS_ARCHIVED = 2;
+}
+
+enum PassportLifecycleStage {
+  PASSPORT_LIFECYCLE_STAGE_UNSPECIFIED = 0;
+  PASSPORT_LIFECYCLE_STAGE_PLANNING = 1;
+  PASSPORT_LIFECYCLE_STAGE_LAND = 2;
+  PASSPORT_LIFECYCLE_STAGE_DESIGN = 3;
+  PASSPORT_LIFECYCLE_STAGE_PERMITTING = 4;
+  PASSPORT_LIFECYCLE_STAGE_PREPARATION = 5;
+  PASSPORT_LIFECYCLE_STAGE_CONSTRUCTION = 6;
+  PASSPORT_LIFECYCLE_STAGE_COMPLETION = 7;
+  PASSPORT_LIFECYCLE_STAGE_COMPLETED = 8;
+}
+
+message HousePassport {
+  string passport_id = 1;
+  string owner_user_id = 2;
+  string display_name = 3;
+  // ISO 3166-1 alpha-2; empty until specified.
+  string country_code = 4;
+  // Descriptive location only, not a verified postal/cadastral address.
+  string location_description = 5;
+  PassportStatus status = 6;
+  PassportLifecycleStage lifecycle_stage = 7;
+  uint64 version = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp updated_at = 10;
+  google.protobuf.Timestamp archived_at = 11;
+}
+
+message CreatePassportRequest {
+  string display_name = 1;
+  string country_code = 2;
+  string location_description = 3;
+}
+message CreatePassportResponse { HousePassport passport = 1; }
+
+message GetPassportRequest { string passport_id = 1; }
+message GetPassportResponse { HousePassport passport = 1; }
+
+message ListMyPassportsRequest {
+  uint32 page_size = 1;
+  string page_token = 2;
+}
+message ListMyPassportsResponse {
+  repeated HousePassport passports = 1;
+  string next_page_token = 2;
+}
+
+message UpdatePassportRequest {
+  string passport_id = 1;
+  string display_name = 2;
+  string country_code = 3;
+  string location_description = 4;
+  google.protobuf.FieldMask update_mask = 5;
+  uint64 expected_version = 6;
+}
+message UpdatePassportResponse { HousePassport passport = 1; }
+
+message ArchivePassportRequest {
+  string passport_id = 1;
+  uint64 expected_version = 2;
+}
+message ArchivePassportResponse {
+  bool archived = 1;
+  uint64 version = 2;
+}
+
+message HousePassportOutboxPayload {
+  string passport_id = 1;
+  string owner_user_id = 2;
+  string display_name = 3;
+  string event_type = 4;
+  uint64 aggregate_version = 5;
+  google.protobuf.Timestamp occurred_at = 6;
+}
