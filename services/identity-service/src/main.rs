@@ -3,7 +3,6 @@ use axum::{Json, Router, response::IntoResponse, routing::get};
 use connectrpc::Router as ConnectRouter;
 use hausweis_identity_service::{migrate, IdentityServiceImpl, jwks_document};
 use hausweis_service_runtime::run_with_routes_and_connect;
-use hausweis_proto::proto::hausweis::identity::v1::IdentityService;
 use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
