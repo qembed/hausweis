@@ -30,4 +30,4 @@ rpc() {
 outbox_token() {
   local event_type="$1"
   local encoded decoded
-  encoded="$("${COMPOSE[@]}" exec -T postgres sh -ec "PGPASSWORD=\\$IDENTITY_DB_PASSWORD psql -h 127.0.0.1 -U identity_app -d identity_db -Atc \\"SELECT encode(payload, 'base64') FROM outbox_events WHERE event_type='$event_type' ORDER BY occurred_at DESC LIMIT 1\\"")"
+  encoded="$("${COMPOSE[@]}" exec -T -e "SQL=SELECT encode(payload, 'base64') FROM outbox_events WHERE event_type = '$event_type' ORDER BY occurred_at DESC LIMIT 1" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
