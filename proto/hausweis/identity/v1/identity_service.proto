@@ -14,6 +14,8 @@ service IdentityService {
   rpc RefreshSession(RefreshSessionRequest) returns (RefreshSessionResponse);
   // Revokes the session identified by the supplied refresh token.
   rpc Logout(LogoutRequest) returns (LogoutResponse);
+  // Queues a fresh verification email without revealing account existence.
+  rpc ResendVerification(ResendVerificationRequest) returns (ResendVerificationResponse);
   // Confirms an email address using a single-use verification token.
   rpc VerifyEmail(VerifyEmailRequest) returns (VerifyEmailResponse);
   // Requests a password-reset email without revealing account existence.
@@ -71,6 +73,8 @@ message LogoutResponse {
   bool revoked = 1;
 }
 
+message ResendVerificationRequest { string email = 1; }
+message ResendVerificationResponse { bool accepted = 1; }
 message VerifyEmailRequest { string token = 1; }
 message VerifyEmailResponse { bool verified = 1; }
 message RequestPasswordResetRequest { string email = 1; }
