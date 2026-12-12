@@ -37,6 +37,18 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     }));
     let connect_services = ConnectRouter::new()
         .add_service(Arc::new(IdentityServiceImpl::new(application_pool.clone())));
+    let cleanup_pool = application_pool.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(300));
+        loop {
+            interval.tick().await;
+            if let Err(error) = sqlx::query("DELETE FROM identity_notification_deliveries WHERE expires_at <= now() OR delivered_at IS NOT NULL")
+                .execute(&cleanup_pool).await
+            {
+                tracing::error!(%error, "expired Identity notification delivery cleanup failed");
+            }
+        }
+    });
     run_with_routes_and_connect_public_methods(
         "identity-service", application_pool,
         &env::var("HTTP_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into()),
