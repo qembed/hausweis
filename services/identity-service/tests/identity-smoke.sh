@@ -6,7 +6,8 @@ PROTO_FILE="proto/hausweis/identity/v1/identity_service.proto"
 PACKAGE="hausweis.identity.v1"
 SERVICE="${BASE_URL}/hausweis.identity.v1.IdentityService"
 EMAIL="ci-${GITHUB_RUN_ID:-local}@example.test"
-PASSWORD="initial secure passphrase 2026"
+PASSWORD="attacker chosen passphrase 2026"
+OWNER_PASSWORD="mailbox owner chosen passphrase 2026"
 NEW_PASSWORD="replacement secure passphrase 2026"
 CLIENT_IP="198.51.100.10"
 
@@ -50,7 +51,7 @@ USER_ID="$(sed -n 's/^user_id: "\(.*\)"$/\1/p' /tmp/register.txt)"
 [[ -n "$USER_ID" ]]
 OLD_VERIFY_TOKEN="ci-old-verification-token-${GITHUB_RUN_ID:-local}"
 seed_test_token email_verification_tokens "$OLD_VERIFY_TOKEN" "$USER_ID" 86400
-rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\" display_name: \"CI Smoke owner\"" 200 >/tmp/register-retry.txt
+rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\" display_name: \"CI Smoke owner\"" 200 >/tmp/register-retry.txt
 grep -q "$USER_ID" /tmp/register-retry.txt
 rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"$OLD_VERIFY_TOKEN\"" 400 >/dev/null
 DELIVERY_BYTES="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT octet_length(encrypted_payload) FROM identity_notification_deliveries WHERE delivery_type = '\''email_verification'\'' ORDER BY created_at DESC LIMIT 1"')"
@@ -68,15 +69,15 @@ DELIVERY_COUNT="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASS
 echo "4/9 Verify email using an isolated test token fixture"
 VERIFY_TOKEN="ci-verification-token-${GITHUB_RUN_ID:-local}"
 seed_test_token email_verification_tokens "$VERIFY_TOKEN" "$USER_ID" 86400
-rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"${VERIFY_TOKEN}\"" 200 | grep -q 'verified: true'
+rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"${VERIFY_TOKEN}\" password: \"${OWNER_PASSWORD}\"" 200 | grep -q 'verified: true'
 
 echo "5/9 Per-email/IP backoff cannot lock out the account from another IP"
 for attempt in $(seq 1 6); do
   rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 401 >/dev/null
 done
-rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 401 >/dev/null
+rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${OWNER_PASSWORD}\"" 401 >/dev/null
 CLIENT_IP="198.51.100.11"
-rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 200 >/tmp/login.txt
+rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${OWNER_PASSWORD}\"" 200 >/tmp/login.txt
 REFRESH_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/login.txt)"
 [[ -n "$REFRESH_TOKEN" ]]
 rpc RefreshSession RefreshSessionRequest RefreshSessionResponse "refresh_token: \"${REFRESH_TOKEN}\"" 200 >/tmp/refresh.txt
@@ -87,7 +88,7 @@ RETRY_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/refresh-retry.tx
 [[ "$RETRY_TOKEN" == "$ROTATED_TOKEN" ]]
 
 echo "6/9 Replay revokes only the affected device family"
-rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 200 >/tmp/login2.txt
+rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${OWNER_PASSWORD}\"" 200 >/tmp/login2.txt
 OTHER_DEVICE_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/login2.txt)"
 [[ -n "$OTHER_DEVICE_TOKEN" ]]
 sleep 16
