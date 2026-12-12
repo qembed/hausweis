@@ -47,6 +47,11 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             {
                 tracing::error!(%error, "expired Identity notification delivery cleanup failed");
             }
+            if let Err(error) = sqlx::query("DELETE FROM identity_auth_attempts WHERE window_started_at < now() - interval '1 day'")
+                .execute(&cleanup_pool).await
+            {
+                tracing::error!(%error, "expired Identity login throttle cleanup failed");
+            }
         }
     });
     run_with_routes_and_connect_public_methods(
