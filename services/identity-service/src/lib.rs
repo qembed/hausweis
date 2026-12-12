@@ -362,7 +362,7 @@ impl IdentityServiceImpl {
         }
         let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "refresh begin"))?;
         let row = sqlx::query(
-            "SELECT s.id AS session_id,s.user_id,s.family_id,extract(epoch from f.expires_at)::bigint AS family_expires_at,(s.revoked_at IS NOT NULL) AS revoked,s.replaced_by_session_id,(s.replaced_at >= now()-interval '15 seconds') AS within_grace,s.replacement_refresh_token_encrypted,f.revoked_at IS NOT NULL AS family_revoked,a.status FROM sessions s JOIN session_families f ON f.id=s.family_id JOIN accounts a ON a.id=s.user_id WHERE s.refresh_token_hash=$1 FOR UPDATE OF s,f"
+            "SELECT s.id AS session_id,s.user_id,s.family_id,extract(epoch from f.expires_at)::bigint AS family_expires_at,(s.revoked_at IS NOT NULL) AS revoked,s.replaced_by_session_id,COALESCE(s.replaced_at >= now()-interval '15 seconds',false) AS within_grace,s.replacement_refresh_token_encrypted,f.revoked_at IS NOT NULL AS family_revoked,a.status FROM sessions s JOIN session_families f ON f.id=s.family_id JOIN accounts a ON a.id=s.user_id WHERE s.refresh_token_hash=$1 FOR UPDATE OF s,f"
         ).bind(token_hash(&refresh_token)).fetch_optional(&mut *tx).await
             .map_err(|e| internal_db_error(e, "refresh lookup"))?;
         let Some(row) = row else { return Err(ConnectError::unauthenticated("invalid refresh token")); };
