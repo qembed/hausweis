@@ -18,7 +18,7 @@ The service is exposed through the shared ConnectRPC + Protobuf endpoint:
 ## Security properties
 
 - Passwords are hashed with Argon2id. Hashing and verification run on Tokio's blocking pool behind a shared semaphore; `ARGON2_MAX_CONCURRENCY` defaults to 4 (accepted range: 1–64).
-- Login attempts are throttled by a keyed HMAC fingerprint of the normalized email: at most 30 attempts in a 15-minute window. The fingerprint key is derived with a separate context string from the notification-encryption secret; raw email addresses are not copied into the throttle table.
+- Login failures are throttled by keyed HMAC fingerprints of both normalized email and the client IP supplied by the trusted NGINX proxy. A failure from one IP cannot lock the account for other clients. After five completed failures, that pair receives exponential backoff (2–60 seconds); the counter resets after 15 minutes. Argon2 capacity rejections are not counted as authentication failures. Raw email and IP addresses are never stored in the throttle table.
 - NGINX applies a separate per-IP limit to Identity authentication RPCs (5 requests/second, burst 10; HTTP 429 on excess).
 - Passwords must be 12–128 bytes. Email addresses are normalized to lowercase for uniqueness.
 - Access tokens are Ed25519 JWTs with a 15-minute lifetime, issuer, audience, key ID and session ID.
@@ -29,6 +29,8 @@ The service is exposed through the shared ConnectRPC + Protobuf endpoint:
 - Email-verification tokens expire after 24 hours; password-reset tokens expire after 30 minutes. Only token digests are stored in their token tables.
 - Password reset revokes all refresh sessions. Existing access tokens remain valid until their short expiry.
 - Login uses a dummy Argon2id hash for unknown email addresses; it is precomputed at service startup.
+- Re-registering an email with an unverified (`pending`) account replaces its password and display name, invalidates all prior verification tokens and removes queued undelivered verification messages before issuing a fresh token. This prevents an attacker-created pending account from being activated by the legitimate email owner with the attacker's password. Active accounts cannot be overwritten by registration.
+- Pending accounts are deleted 48 hours after their last registration/verification replacement (24-hour verification-token lifetime plus a 24-hour recovery window); dependent tokens and undelivered notifications are removed by foreign-key cascade.
 - Runtime JWT verification is fail-closed. Only health/readiness endpoints and exact RPC paths explicitly allowlisted by Identity are public. The Identity allowlist includes the credential/token-based account lifecycle RPCs and the public JWKS endpoint.
 
 ## Domain outbox and notification delivery
