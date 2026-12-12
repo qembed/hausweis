@@ -52,6 +52,7 @@ services:
         condition: service_healthy
     secrets:
       - identity_ed25519_pkcs8
+      - identity_delivery_encryption_key
     tmpfs:
       - /run/hausweis:rw,noexec,nosuid,nodev,mode=0700,uid=10001,gid=10001
     environment:
@@ -59,6 +60,11 @@ services:
       MIGRATOR_DATABASE_URL: postgres://identity_migrator:${IDENTITY_MIGRATOR_PASSWORD}@postgres:5432/identity_db
       HTTP_ADDR: 0.0.0.0:8080
       IDENTITY_ED25519_PKCS8_PATH: /run/secrets/identity_ed25519_pkcs8
+      IDENTITY_DELIVERY_ENCRYPTION_KEY_PATH: /run/secrets/identity_delivery_encryption_key
+      AUTH_JWKS_JSON: ${IDENTITY_JWKS_JSON:?Set IDENTITY_JWKS_JSON in .env}
+      AUTH_ISSUER: ${IDENTITY_JWT_ISSUER:-https://api.hausweis.local}
+      AUTH_AUDIENCE: ${IDENTITY_JWT_AUDIENCE:-hausweis-api}
+      ARGON2_MAX_CONCURRENCY: ${ARGON2_MAX_CONCURRENCY:-4}
       IDENTITY_JWT_KID: ${IDENTITY_JWT_KID:-hausweis-dev-1}
       RUST_LOG: info
 
@@ -278,6 +284,8 @@ services:
 secrets:
   identity_ed25519_pkcs8:
     file: ${IDENTITY_ED25519_PKCS8_FILE:?Set IDENTITY_ED25519_PKCS8_FILE in .env}
+  identity_delivery_encryption_key:
+    file: ${IDENTITY_DELIVERY_ENCRYPTION_KEY_FILE:?Set IDENTITY_DELIVERY_ENCRYPTION_KEY_FILE in .env}
 
 volumes:
   postgres_data:
