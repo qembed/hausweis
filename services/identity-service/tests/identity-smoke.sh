@@ -52,7 +52,7 @@ OLD_VERIFY_TOKEN="ci-old-verification-token-${GITHUB_RUN_ID:-local}"
 seed_test_token email_verification_tokens "$OLD_VERIFY_TOKEN" "$USER_ID" 86400
 rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\" display_name: \"CI Smoke owner\"" 200 >/tmp/register-retry.txt
 grep -q "$USER_ID" /tmp/register-retry.txt
-rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"$OLD_VERIFY_TOKEN\"" 412 >/dev/null
+rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"$OLD_VERIFY_TOKEN\"" 400 >/dev/null
 DELIVERY_BYTES="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT octet_length(encrypted_payload) FROM identity_notification_deliveries WHERE delivery_type = '\''email_verification'\'' ORDER BY created_at DESC LIMIT 1"')"
 [[ "$DELIVERY_BYTES" -ge 28 ]]
 
