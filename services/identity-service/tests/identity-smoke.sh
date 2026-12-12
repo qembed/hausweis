@@ -51,7 +51,7 @@ USER_ID="$(sed -n 's/^user_id: "\(.*\)"$/\1/p' /tmp/register.txt)"
 echo "2/8 Reject login until email verification"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 401 >/dev/null
 
-echo "3/8 Verify email from transactional outbox"
+echo "3/8 Verify email using an isolated test token fixture"
 VERIFY_TOKEN="ci-verification-token-${GITHUB_RUN_ID:-local}"
 seed_test_token email_verification_tokens "$VERIFY_TOKEN" "$USER_ID" 86400
 rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"${VERIFY_TOKEN}\"" 200 | grep -q 'verified: true'
@@ -75,7 +75,7 @@ rpc Logout LogoutRequest LogoutResponse "refresh_token: \"${LOGOUT_TOKEN}\"" 200
 echo "6/8 Request password reset without account disclosure"
 rpc RequestPasswordReset RequestPasswordResetRequest RequestPasswordResetResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
 
-echo "7/8 Reset password from transactional outbox"
+echo "7/8 Reset password using an isolated test token fixture"
 RESET_TOKEN="ci-password-reset-token-${GITHUB_RUN_ID:-local}"
 seed_test_token password_reset_tokens "$RESET_TOKEN" "$USER_ID" 1800
 rpc ResetPassword ResetPasswordRequest ResetPasswordResponse "token: \"${RESET_TOKEN}\" new_password: \"${NEW_PASSWORD}\"" 200 | grep -q 'reset: true'
