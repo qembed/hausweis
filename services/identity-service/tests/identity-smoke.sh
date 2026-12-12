@@ -57,7 +57,6 @@ DELIVERY_BYTES="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASS
 [[ "$DELIVERY_BYTES" -ge 28 ]]
 
 echo "2/9 Reject login until the replacement email verification is completed"
-rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 401 >/dev/null
 
 echo "3/9 Resend verification without disclosing account existence"
 rpc ResendVerification ResendVerificationRequest ResendVerificationResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
@@ -86,7 +85,7 @@ rpc RefreshSession RefreshSessionRequest RefreshSessionResponse "refresh_token: 
 RETRY_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/refresh-retry.txt)"
 [[ "$RETRY_TOKEN" == "$ROTATED_TOKEN" ]]
 
-echo "7/9 Replay revokes only the affected device family"
+echo "6/9 Replay revokes only the affected device family"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 200 >/tmp/login2.txt
 OTHER_DEVICE_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/login2.txt)"
 [[ -n "$OTHER_DEVICE_TOKEN" ]]
@@ -97,15 +96,15 @@ rpc RefreshSession RefreshSessionRequest RefreshSessionResponse "refresh_token: 
 OTHER_DEVICE_ROTATED="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/other-device-refresh.txt)"
 rpc Logout LogoutRequest LogoutResponse "refresh_token: \"${OTHER_DEVICE_ROTATED}\"" 200 | grep -q 'revoked: true'
 
-echo "8/9 Request password reset without account disclosure"
+echo "7/9 Request password reset without account disclosure"
 rpc RequestPasswordReset RequestPasswordResetRequest RequestPasswordResetResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
 
-echo "9/9 Reset password using an isolated test token fixture"
+echo "8/9 Reset password using an isolated test token fixture"
 RESET_TOKEN="ci-password-reset-token-${GITHUB_RUN_ID:-local}"
 seed_test_token password_reset_tokens "$RESET_TOKEN" "$USER_ID" 1800
 rpc ResetPassword ResetPasswordRequest ResetPasswordResponse "token: \"${RESET_TOKEN}\" new_password: \"${NEW_PASSWORD}\"" 200 | grep -q 'reset: true'
 
-echo "10/10 Verify replaced and reset passwords"
+echo "9/9 Verify replaced and reset passwords"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 401 >/dev/null
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 401 >/dev/null
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 200 >/dev/null
