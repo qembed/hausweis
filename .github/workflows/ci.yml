@@ -109,6 +109,8 @@ jobs:
           openssl pkcs8 -topk8 -nocrypt -in /tmp/identity-ed25519.pem -outform DER -out /tmp/identity-ed25519.pk8
           PUBLIC_KEY="$(openssl pkey -in /tmp/identity-ed25519.pem -pubout -outform DER | tail -c 32 | base64 -w0 | tr '+/' '-_' | tr -d '=')"
           sed -i "s|/absolute/path/to/identity-ed25519.pk8|/tmp/identity-ed25519.pk8|" .env
+          openssl rand -base64 32 > /tmp/identity-delivery-encryption-key.base64
+          sed -i "s|/absolute/path/to/identity-delivery-encryption-key.base64|/tmp/identity-delivery-encryption-key.base64|" .env
           JWKS="{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"kid\":\"hausweis-local-1\",\"x\":\"$PUBLIC_KEY\"}]}"
           sed -i "s|replace-with-matching-public-jwks-json|$JWKS|" .env
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml config --quiet
@@ -220,6 +222,8 @@ jobs:
           openssl pkcs8 -topk8 -nocrypt -in /tmp/identity-ed25519.pem -outform DER -out /tmp/identity-ed25519.pk8
           PUBLIC_KEY="$(openssl pkey -in /tmp/identity-ed25519.pem -pubout -outform DER | tail -c 32 | base64 -w0 | tr '+/' '-_' | tr -d '=')"
           sed -i "s|/absolute/path/to/identity-ed25519.pk8|/tmp/identity-ed25519.pk8|" .env
+          openssl rand -base64 32 > /tmp/identity-delivery-encryption-key.base64
+          sed -i "s|/absolute/path/to/identity-delivery-encryption-key.base64|/tmp/identity-delivery-encryption-key.base64|" .env
           JWKS="{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"kid\":\"hausweis-local-1\",\"x\":\"$PUBLIC_KEY\"}]}"
           sed -i "s|replace-with-matching-public-jwks-json|$JWKS|" .env
           cat >/tmp/identity-ci.override.yml <<'EOF'
@@ -282,6 +286,8 @@ jobs:
           openssl pkcs8 -topk8 -nocrypt -in /tmp/identity-ed25519.pem -outform DER -out /tmp/identity-ed25519.pk8
           PUBLIC_KEY="$(openssl pkey -in /tmp/identity-ed25519.pem -pubout -outform DER | tail -c 32 | base64 -w0 | tr '+/' '-_' | tr -d '=')"
           sed -i "s|/absolute/path/to/identity-ed25519.pk8|/tmp/identity-ed25519.pk8|" .env
+          openssl rand -base64 32 > /tmp/identity-delivery-encryption-key.base64
+          sed -i "s|/absolute/path/to/identity-delivery-encryption-key.base64|/tmp/identity-delivery-encryption-key.base64|" .env
           JWKS="{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"kid\":\"hausweis-local-1\",\"x\":\"$PUBLIC_KEY\"}]}"
           sed -i "s|replace-with-matching-public-jwks-json|$JWKS|" .env
       - name: Validate Compose configuration
