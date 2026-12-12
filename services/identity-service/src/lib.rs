@@ -453,7 +453,7 @@ impl IdentityServiceImpl {
             tx.commit().await.map_err(|e| internal_db_error(e, "resend throttled commit"))?;
             return Response::ok(ResendVerificationResponse { accepted: true, ..Default::default() });
         }
-        let account = sqlx::query("SELECT id,email,display_name FROM accounts WHERE email_normalized=$1 AND status=1")
+        let account = sqlx::query("SELECT id,email,display_name FROM accounts WHERE email_normalized=$1 AND status=1 FOR UPDATE")
             .bind(&normalized_email).fetch_optional(&mut *tx).await
             .map_err(|e| internal_db_error(e, "resend verification account lookup"))?;
         let Some(account) = account else {
@@ -463,6 +463,10 @@ impl IdentityServiceImpl {
         let user_id: Uuid = account.try_get("id").map_err(|e| internal_db_error(e, "resend user id"))?;
         let recipient: String = account.try_get("email").map_err(|e| internal_db_error(e, "resend recipient"))?;
         let display_name: String = account.try_get("display_name").map_err(|e| internal_db_error(e, "resend display name"))?;
+        // Keep the pending account alive for at least as long as its newly issued token.
+        sqlx::query("UPDATE accounts SET updated_at=now() WHERE id=$1 AND status=1")
+            .bind(user_id).execute(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "refresh pending account expiry"))?;
         let token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
         let expires_at = now_unix() + VERIFICATION_TOKEN_TTL_HOURS as u64 * 3600;
         sqlx::query("UPDATE email_verification_tokens SET consumed_at=COALESCE(consumed_at,now()) WHERE user_id=$1 AND consumed_at IS NULL")

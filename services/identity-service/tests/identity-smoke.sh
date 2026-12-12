@@ -60,11 +60,16 @@ DELIVERY_BYTES="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASS
 echo "2/9 Reject login until the replacement email verification is completed"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 401 >/dev/null
 
-echo "3/9 Resend verification without disclosing account existence"
+echo "3/9 Resend verification refreshes pending-account lifetime without disclosing account existence"
+PENDING_AGE_SQL="UPDATE accounts SET updated_at=now()-interval '47 hours' WHERE id='${USER_ID}'::uuid"
+compose exec -T -e "SQL=$PENDING_AGE_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -v ON_ERROR_STOP=1 -c "$SQL"'
 rpc ResendVerification ResendVerificationRequest ResendVerificationResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
 rpc ResendVerification ResendVerificationRequest ResendVerificationResponse "email: \"unknown-${EMAIL}\"" 200 | grep -q 'accepted: true'
 DELIVERY_COUNT="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT count(*) FROM identity_notification_deliveries WHERE delivery_type = '\''email_verification'\''"')"
 [[ "$DELIVERY_COUNT" -ge 2 ]]
+PENDING_AGE_SQL="SELECT extract(epoch FROM (now()-updated_at))::bigint FROM accounts WHERE id='${USER_ID}'::uuid"
+PENDING_AGE_SECONDS="$(compose exec -T -e "SQL=$PENDING_AGE_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -v ON_ERROR_STOP=1 -Atc "$SQL"')"
+[[ "$PENDING_AGE_SECONDS" -ge 0 && "$PENDING_AGE_SECONDS" -lt 60 ]]
 
 echo "4/9 Verify email using an isolated test token fixture"
 VERIFY_TOKEN="ci-verification-token-${GITHUB_RUN_ID:-local}"
