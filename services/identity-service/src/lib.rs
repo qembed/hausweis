@@ -236,69 +236,46 @@ impl IdentityServiceImpl {
         Self { pool, argon2_slots: Arc::new(tokio::sync::Semaphore::new(limit)) }
     }
 
-    async fn register(&self, email: String, password: String, display_name: String) -> ServiceResult<RegisterResponse> {
+    async fn register(&self, email: String, display_name: String) -> ServiceResult<RegisterResponse> {
         let email = email.trim().to_lowercase();
         let display_name = display_name.trim().to_owned();
         if !validate_email(&email) { return Err(ConnectError::invalid_argument("valid email is required")); }
         if display_name.is_empty() || display_name.len() > 120 { return Err(ConnectError::invalid_argument("display name must be between 1 and 120 bytes")); }
-        validate_password(&password)?;
-        let password_hash = hash_password(password, self.argon2_slots.clone()).await?;
+        // A pending account has no user-chosen credential. The mailbox owner
+        // chooses the password only after proving control of the email address.
+        let password_hash = dummy_password_hash().to_owned();
         let verification_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
         let proposed_user_id = Uuid::new_v4();
         let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "register begin"))?;
-        let inserted: Option<Uuid> = sqlx::query_scalar(
-            "INSERT INTO accounts (id,email,email_normalized,password_hash,display_name,status) VALUES ($1,$2,$2,$3,$4,1) ON CONFLICT (email_normalized) DO NOTHING RETURNING id"
-        )
-            .bind(proposed_user_id).bind(&email).bind(&password_hash).bind(&display_name)
-            .fetch_optional(&mut *tx).await
+        let inserted: Option<Uuid> = sqlx::query_scalar("INSERT INTO accounts (id,email,email_normalized,password_hash,display_name,status) VALUES ($1,$2,$2,$3,$4,1) ON CONFLICT (email_normalized) DO NOTHING RETURNING id")
+            .bind(proposed_user_id).bind(&email).bind(&password_hash).bind(&display_name).fetch_optional(&mut *tx).await
             .map_err(|e| internal_db_error(e, "register account"))?;
-
-        let (user_id, created_at, is_new_account) = if let Some(id) = inserted {
-            (id, now_unix(), true)
+        let (user_id, created_at) = if let Some(id) = inserted {
+            (id, now_unix())
         } else {
-            let existing = sqlx::query(
-                "SELECT id,status,extract(epoch from created_at)::bigint AS created_at FROM accounts WHERE email_normalized=$1 FOR UPDATE"
-            )
-                .bind(&email).fetch_optional(&mut *tx).await
-                .map_err(|e| internal_db_error(e, "register existing account lookup"))?
+            let existing = sqlx::query("SELECT id,status,extract(epoch from created_at)::bigint AS created_at FROM accounts WHERE email_normalized=$1 FOR UPDATE")
+                .bind(&email).fetch_optional(&mut *tx).await.map_err(|e| internal_db_error(e, "register existing account lookup"))?
                 .ok_or_else(|| ConnectError::internal("account conflict could not be resolved"))?;
             let status: i16 = existing.try_get("status").map_err(|e| internal_db_error(e, "register existing account status"))?;
-            if status != 1 {
-                return Err(ConnectError::already_exists("an account with this email already exists"));
-            }
+            if status != 1 { return Err(ConnectError::already_exists("an account with this email already exists")); }
             let id: Uuid = existing.try_get("id").map_err(|e| internal_db_error(e, "register existing account id"))?;
             let created_at: i64 = existing.try_get("created_at").map_err(|e| internal_db_error(e, "register existing account creation time"))?;
-            sqlx::query("UPDATE accounts SET password_hash=$2,display_name=$3,updated_at=now() WHERE id=$1 AND status=1")
-                .bind(id).bind(&password_hash).bind(&display_name).execute(&mut *tx).await
-                .map_err(|e| internal_db_error(e, "replace pending account credentials"))?;
-            // A new registration attempt replaces the pending credentials and
-            // invalidates every previously issued verification path atomically.
+            sqlx::query("UPDATE accounts SET display_name=$2,updated_at=now() WHERE id=$1 AND status=1")
+                .bind(id).bind(&display_name).execute(&mut *tx).await.map_err(|e| internal_db_error(e, "update pending display name"))?;
             sqlx::query("UPDATE email_verification_tokens SET consumed_at=COALESCE(consumed_at,now()) WHERE user_id=$1 AND consumed_at IS NULL")
-                .bind(id).execute(&mut *tx).await
-                .map_err(|e| internal_db_error(e, "invalidate replaced verification tokens"))?;
+                .bind(id).execute(&mut *tx).await.map_err(|e| internal_db_error(e, "invalidate replaced verification tokens"))?;
             sqlx::query("DELETE FROM identity_notification_deliveries WHERE user_id=$1 AND delivery_type='email_verification' AND delivered_at IS NULL")
-                .bind(id).execute(&mut *tx).await
-                .map_err(|e| internal_db_error(e, "remove replaced verification deliveries"))?;
-            (id, created_at as u64, false)
+                .bind(id).execute(&mut *tx).await.map_err(|e| internal_db_error(e, "remove replaced verification deliveries"))?;
+            (id, created_at as u64)
         };
-
         let expires_at = now_unix() + VERIFICATION_TOKEN_TTL_HOURS as u64 * 3600;
         sqlx::query("INSERT INTO email_verification_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,to_timestamp($4))")
             .bind(Uuid::new_v4()).bind(user_id).bind(token_hash(&verification_token)).bind(expires_at as i64)
-            .execute(&mut *tx).await
-            .map_err(|e| internal_db_error(e, "register verification token"))?;
-        if is_new_account {
-            enqueue_outbox(&mut tx, "identity.account.registered", outbox_payload(&user_id.to_string())).await?;
-        }
+            .execute(&mut *tx).await.map_err(|e| internal_db_error(e, "register verification token"))?;
         enqueue_outbox(&mut tx, "identity.email_verification.requested", outbox_payload(&user_id.to_string())).await?;
         enqueue_notification_delivery(&mut tx, "email_verification", user_id, &email, &display_name, &verification_token, expires_at).await?;
         tx.commit().await.map_err(|e| internal_db_error(e, "register commit"))?;
-        Response::ok(RegisterResponse {
-            user_id: user_id.to_string(),
-            account_status: AccountStatus::ACCOUNT_STATUS_PENDING_VERIFICATION.into(),
-            created_at: Some(Timestamp::from_unix_secs(created_at as i64)).into(),
-            ..Default::default()
-        })
+        Response::ok(RegisterResponse { user_id: user_id.to_string(), account_status: AccountStatus::ACCOUNT_STATUS_PENDING_VERIFICATION.into(), created_at: Some(Timestamp::from_unix_secs(created_at as i64)).into(), ..Default::default() })
     }
 
     async fn login(&self, email: String, password: String, client_ip: String) -> ServiceResult<LoginResponse> {
@@ -500,45 +477,35 @@ impl IdentityServiceImpl {
         Response::ok(ResendVerificationResponse { accepted: true, ..Default::default() })
     }
 
-    async fn verify_email(&self, token: String) -> ServiceResult<VerifyEmailResponse> {
-        let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "verify email begin"))?;
+    async fn verify_email(&self, token: String, password: String) -> ServiceResult<VerifyEmailResponse> {
+        validate_password(&password)?;
         let token_digest = token_hash(&token);
+        let token_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM email_verification_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now())")
+            .bind(&token_digest).fetch_one(&self.pool).await.map_err(|e| internal_db_error(e, "verify email precheck"))?;
+        if !token_exists { return Err(ConnectError::failed_precondition("verification token is invalid or expired")); }
+        let password_hash = hash_password(password, self.argon2_slots.clone()).await?;
+        let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "verify email begin"))?;
         let candidate = sqlx::query("SELECT id,user_id FROM email_verification_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now()")
-            .bind(&token_digest).fetch_optional(&mut *tx).await
-            .map_err(|e| internal_db_error(e, "verify email candidate lookup"))?;
-        let Some(candidate) = candidate else {
-            return Err(ConnectError::failed_precondition("verification token is invalid or expired"));
-        };
+            .bind(&token_digest).fetch_optional(&mut *tx).await.map_err(|e| internal_db_error(e, "verify email candidate lookup"))?;
+        let Some(candidate) = candidate else { return Err(ConnectError::failed_precondition("verification token is invalid or expired")); };
         let token_id: Uuid = candidate.try_get("id").map_err(|e| internal_db_error(e, "verify email token id"))?;
         let user_id: Uuid = candidate.try_get("user_id").map_err(|e| internal_db_error(e, "verify email user id"))?;
-
-        // Keep the lock order identical to pending-account replacement:
-        // account first, verification token second. This prevents a deadlock
-        // between a simultaneous re-registration and token consumption.
-        let account_status: Option<i16> = sqlx::query_scalar("SELECT status FROM accounts WHERE id=$1 FOR UPDATE")
-            .bind(user_id).fetch_optional(&mut *tx).await
-            .map_err(|e| internal_db_error(e, "verify email account lock"))?;
-        if account_status != Some(1) {
-            return Err(ConnectError::failed_precondition("account cannot be activated"));
-        }
-        let locked_token = sqlx::query("SELECT id FROM email_verification_tokens WHERE id=$1 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE")
-            .bind(token_id).fetch_optional(&mut *tx).await
-            .map_err(|e| internal_db_error(e, "verify email token lock"))?;
-        if locked_token.is_none() {
-            return Err(ConnectError::failed_precondition("verification token is invalid or expired"));
-        }
-        sqlx::query("UPDATE email_verification_tokens SET consumed_at=now() WHERE id=$1")
-            .bind(token_id).execute(&mut *tx).await
+        // Account-first lock order matches pending-account replacement.
+        let status: Option<i16> = sqlx::query_scalar("SELECT status FROM accounts WHERE id=$1 FOR UPDATE")
+            .bind(user_id).fetch_optional(&mut *tx).await.map_err(|e| internal_db_error(e, "verify email account lock"))?;
+        if status != Some(1) { return Err(ConnectError::failed_precondition("account cannot be activated")); }
+        let locked = sqlx::query("SELECT id FROM email_verification_tokens WHERE id=$1 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE")
+            .bind(token_id).fetch_optional(&mut *tx).await.map_err(|e| internal_db_error(e, "verify email token lock"))?;
+        if locked.is_none() { return Err(ConnectError::failed_precondition("verification token is invalid or expired")); }
+        sqlx::query("UPDATE email_verification_tokens SET consumed_at=now() WHERE id=$1").bind(token_id).execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "verify email consume"))?;
-        let activated = sqlx::query("UPDATE accounts SET status=2,email_verified_at=now(),updated_at=now() WHERE id=$1 AND status=1")
-            .bind(user_id).execute(&mut *tx).await
-            .map_err(|e| internal_db_error(e, "verify email activate"))?;
-        if activated.rows_affected() != 1 {
-            return Err(ConnectError::failed_precondition("account cannot be activated"));
-        }
+        let activated = sqlx::query("UPDATE accounts SET password_hash=$2,status=2,email_verified_at=now(),updated_at=now() WHERE id=$1 AND status=1")
+            .bind(user_id).bind(password_hash).execute(&mut *tx).await.map_err(|e| internal_db_error(e, "verify email activate"))?;
+        if activated.rows_affected()!=1 { return Err(ConnectError::failed_precondition("account cannot be activated")); }
+        enqueue_outbox(&mut tx, "identity.account.registered", outbox_payload(&user_id.to_string())).await?;
         enqueue_outbox(&mut tx, "identity.account.activated", outbox_payload(&user_id.to_string())).await?;
         tx.commit().await.map_err(|e| internal_db_error(e, "verify email commit"))?;
-        Response::ok(VerifyEmailResponse { verified: true, ..Default::default() })
+        Response::ok(VerifyEmailResponse { verified:true, ..Default::default() })
     }
 
     async fn request_password_reset(&self, email: String) -> ServiceResult<RequestPasswordResetResponse> {
@@ -597,7 +564,7 @@ impl IdentityServiceImpl {
 #[allow(refining_impl_trait)]
 impl IdentityService for IdentityServiceImpl {
     async fn register(&self, _ctx: RequestContext, request: ServiceRequest<'_, RegisterRequest>) -> ServiceResult<RegisterResponse> {
-        self.register(request.email.to_string(), request.password.to_string(), request.display_name.to_string()).await
+        self.register(request.email.to_string(), request.display_name.to_string()).await
     }
     async fn login(&self, ctx: RequestContext, request: ServiceRequest<'_, LoginRequest>) -> ServiceResult<LoginResponse> {
         // NGINX overwrites X-Forwarded-For with the socket peer address.
@@ -619,7 +586,7 @@ impl IdentityService for IdentityServiceImpl {
         self.resend_verification(request.email.to_string()).await
     }
     async fn verify_email(&self, _ctx: RequestContext, request: ServiceRequest<'_, VerifyEmailRequest>) -> ServiceResult<VerifyEmailResponse> {
-        self.verify_email(request.token.to_string()).await
+        self.verify_email(request.token.to_string(), request.password.to_string()).await
     }
     async fn request_password_reset(&self, _ctx: RequestContext, request: ServiceRequest<'_, RequestPasswordResetRequest>) -> ServiceResult<RequestPasswordResetResponse> {
         self.request_password_reset(request.email.to_string()).await

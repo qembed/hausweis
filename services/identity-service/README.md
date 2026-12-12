@@ -6,8 +6,8 @@ Identity owns personal accounts, credentials, email-verification state, access t
 
 The service is exposed through the shared ConnectRPC + Protobuf endpoint:
 
-- `Register`: creates a pending account and queues email verification.
-- `VerifyEmail`: consumes a single-use verification token and activates the account.
+- `Register`: creates a pending account and queues email verification. The legacy `password` request field is deprecated and ignored.
+- `VerifyEmail`: accepts the single-use email token and a new password chosen by the mailbox owner, then atomically sets the credential and activates the account.
 - `ResendVerification`: queues a fresh verification email for pending accounts. It always returns the same accepted response, including for unknown/active addresses.
 - `Login`: authenticates an active account and creates a session.
 - `RefreshSession`: rotates the refresh token and issues a new access token. Each login creates a device/session family with a fixed 30-day absolute expiry. A duplicate refresh within a 15-second concurrency grace period returns the same successor token; replay after that window revokes only that family.
@@ -29,7 +29,7 @@ The service is exposed through the shared ConnectRPC + Protobuf endpoint:
 - Email-verification tokens expire after 24 hours; password-reset tokens expire after 30 minutes. Only token digests are stored in their token tables.
 - Password reset revokes all refresh sessions. Existing access tokens remain valid until their short expiry.
 - Login uses a dummy Argon2id hash for unknown email addresses; it is precomputed at service startup.
-- Re-registering an email with an unverified (`pending`) account replaces its password and display name, invalidates all prior verification tokens and removes queued undelivered verification messages before issuing a fresh token. This prevents an attacker-created pending account from being activated by the legitimate email owner with the attacker's password. Active accounts cannot be overwritten by registration.
+- Pending registration stores no user-chosen credential. Re-registering a pending email may update the display name and rotate the verification token, but cannot set or replace the password. The mailbox owner chooses the password in `VerifyEmail`; the token, password hash and account activation are committed atomically. Active accounts cannot be overwritten by registration.
 - Pending accounts are deleted 48 hours after their last registration/verification replacement (24-hour verification-token lifetime plus a 24-hour recovery window); dependent tokens and undelivered notifications are removed by foreign-key cascade.
 - Runtime JWT verification is fail-closed. Only health/readiness endpoints and exact RPC paths explicitly allowlisted by Identity are public. The Identity allowlist includes the credential/token-based account lifecycle RPCs and the public JWKS endpoint.
 

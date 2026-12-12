@@ -33,7 +33,7 @@ enum AccountStatus {
 
 message RegisterRequest {
   string email = 1;
-  string password = 2;
+  string password = 2 [deprecated = true];
   string display_name = 3;
 }
 
@@ -75,7 +75,7 @@ message LogoutResponse {
 
 message ResendVerificationRequest { string email = 1; }
 message ResendVerificationResponse { bool accepted = 1; }
-message VerifyEmailRequest { string token = 1; }
+message VerifyEmailRequest { string token = 1; string password = 2; }
 message VerifyEmailResponse { bool verified = 1; }
 message RequestPasswordResetRequest { string email = 1; }
 message RequestPasswordResetResponse { bool accepted = 1; }
