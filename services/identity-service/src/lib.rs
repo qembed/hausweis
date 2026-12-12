@@ -39,18 +39,26 @@ fn token_hash(token: &str) -> Vec<u8> {
     digest(&SHA256, token.as_bytes()).as_ref().to_vec()
 }
 
-fn email_rate_limit_fingerprint(email: &str) -> Result<Vec<u8>, ConnectError> {
+fn rate_limit_fingerprint(domain: &[u8], value: &str) -> Result<Vec<u8>, ConnectError> {
     let path = env::var("IDENTITY_DELIVERY_ENCRYPTION_KEY_PATH")
         .map_err(|_| ConnectError::unavailable("Identity rate-limit key is not configured"))?;
     let encoded = std::fs::read_to_string(path)
         .map_err(|_| ConnectError::unavailable("Identity rate-limit key is unavailable"))?;
     let key_bytes = STANDARD.decode(encoded.trim())
         .map_err(|_| ConnectError::internal("Identity rate-limit key is invalid"))?;
-    let mut derivation_input = b"hausweis-identity-email-rate-limit-v1".to_vec();
+    let mut derivation_input = domain.to_vec();
     derivation_input.extend_from_slice(&key_bytes);
     let derived_key = digest(&SHA256, &derivation_input);
     let key = hmac::Key::new(hmac::HMAC_SHA256, derived_key.as_ref());
-    Ok(hmac::sign(&key, email.as_bytes()).as_ref().to_vec())
+    Ok(hmac::sign(&key, value.as_bytes()).as_ref().to_vec())
+}
+
+fn email_rate_limit_fingerprint(email: &str) -> Result<Vec<u8>, ConnectError> {
+    rate_limit_fingerprint(b"hausweis-identity-email-rate-limit-v1", email)
+}
+
+fn ip_rate_limit_fingerprint(ip: &str) -> Result<Vec<u8>, ConnectError> {
+    rate_limit_fingerprint(b"hausweis-identity-ip-rate-limit-v1", ip)
 }
 
 fn validate_email(email: &str) -> bool {
@@ -236,22 +244,52 @@ impl IdentityServiceImpl {
         validate_password(&password)?;
         let password_hash = hash_password(password, self.argon2_slots.clone()).await?;
         let verification_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
-        let user_id = Uuid::new_v4();
-        let created_at = now_unix();
+        let proposed_user_id = Uuid::new_v4();
         let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "register begin"))?;
-        let insert = sqlx::query("INSERT INTO accounts (id,email,email_normalized,password_hash,display_name,status) VALUES ($1,$2,$2,$3,$4,1)")
-            .bind(user_id).bind(&email).bind(password_hash).bind(&display_name).execute(&mut *tx).await;
-        if let Err(error) = insert {
-            if error.as_database_error().and_then(|e| e.code()).as_deref() == Some("23505") {
+        let inserted: Option<Uuid> = sqlx::query_scalar(
+            "INSERT INTO accounts (id,email,email_normalized,password_hash,display_name,status) VALUES ($1,$2,$2,$3,$4,1) ON CONFLICT (email_normalized) DO NOTHING RETURNING id"
+        )
+            .bind(proposed_user_id).bind(&email).bind(&password_hash).bind(&display_name)
+            .fetch_optional(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "register account"))?;
+
+        let (user_id, created_at, is_new_account) = if let Some(id) = inserted {
+            (id, now_unix(), true)
+        } else {
+            let existing = sqlx::query(
+                "SELECT id,status,extract(epoch from created_at)::bigint AS created_at FROM accounts WHERE email_normalized=$1 FOR UPDATE"
+            )
+                .bind(&email).fetch_optional(&mut *tx).await
+                .map_err(|e| internal_db_error(e, "register existing account lookup"))?
+                .ok_or_else(|| ConnectError::internal("account conflict could not be resolved"))?;
+            let status: i16 = existing.try_get("status").map_err(|e| internal_db_error(e, "register existing account status"))?;
+            if status != 1 {
                 return Err(ConnectError::already_exists("an account with this email already exists"));
             }
-            return Err(internal_db_error(error, "register account"));
-        }
-        let expires_at = created_at + VERIFICATION_TOKEN_TTL_HOURS as u64 * 3600;
-        sqlx::query("INSERT INTO email_verification_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,now() + interval '24 hours')")
-            .bind(Uuid::new_v4()).bind(user_id).bind(token_hash(&verification_token)).execute(&mut *tx).await
+            let id: Uuid = existing.try_get("id").map_err(|e| internal_db_error(e, "register existing account id"))?;
+            let created_at: i64 = existing.try_get("created_at").map_err(|e| internal_db_error(e, "register existing account creation time"))?;
+            sqlx::query("UPDATE accounts SET password_hash=$2,display_name=$3,updated_at=now() WHERE id=$1 AND status=1")
+                .bind(id).bind(&password_hash).bind(&display_name).execute(&mut *tx).await
+                .map_err(|e| internal_db_error(e, "replace pending account credentials"))?;
+            // A new registration attempt replaces the pending credentials and
+            // invalidates every previously issued verification path atomically.
+            sqlx::query("UPDATE email_verification_tokens SET consumed_at=COALESCE(consumed_at,now()) WHERE user_id=$1 AND consumed_at IS NULL")
+                .bind(id).execute(&mut *tx).await
+                .map_err(|e| internal_db_error(e, "invalidate replaced verification tokens"))?;
+            sqlx::query("DELETE FROM identity_notification_deliveries WHERE user_id=$1 AND delivery_type='email_verification' AND delivered_at IS NULL")
+                .bind(id).execute(&mut *tx).await
+                .map_err(|e| internal_db_error(e, "remove replaced verification deliveries"))?;
+            (id, created_at as u64, false)
+        };
+
+        let expires_at = now_unix() + VERIFICATION_TOKEN_TTL_HOURS as u64 * 3600;
+        sqlx::query("INSERT INTO email_verification_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,to_timestamp($4))")
+            .bind(Uuid::new_v4()).bind(user_id).bind(token_hash(&verification_token)).bind(expires_at as i64)
+            .execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "register verification token"))?;
-        enqueue_outbox(&mut tx, "identity.account.registered", outbox_payload(&user_id.to_string())).await?;
+        if is_new_account {
+            enqueue_outbox(&mut tx, "identity.account.registered", outbox_payload(&user_id.to_string())).await?;
+        }
         enqueue_outbox(&mut tx, "identity.email_verification.requested", outbox_payload(&user_id.to_string())).await?;
         enqueue_notification_delivery(&mut tx, "email_verification", user_id, &email, &display_name, &verification_token, expires_at).await?;
         tx.commit().await.map_err(|e| internal_db_error(e, "register commit"))?;
@@ -263,15 +301,18 @@ impl IdentityServiceImpl {
         })
     }
 
-    async fn login(&self, email: String, password: String) -> ServiceResult<LoginResponse> {
+    async fn login(&self, email: String, password: String, client_ip: String) -> ServiceResult<LoginResponse> {
         let email = email.trim().to_lowercase();
         if email.len() > 254 { return Err(ConnectError::unauthenticated("invalid email or password")); }
         let email_fingerprint = email_rate_limit_fingerprint(&email)?;
-        let attempts: i32 = sqlx::query_scalar(
-            "INSERT INTO identity_auth_attempts (email_fingerprint, attempts, window_started_at) VALUES ($1, 1, now()) ON CONFLICT (email_fingerprint) DO UPDATE SET attempts = CASE WHEN identity_auth_attempts.window_started_at <= now() - interval '15 minutes' THEN 1 ELSE identity_auth_attempts.attempts + 1 END, window_started_at = CASE WHEN identity_auth_attempts.window_started_at <= now() - interval '15 minutes' THEN now() ELSE identity_auth_attempts.window_started_at END RETURNING attempts"
-        ).bind(&email_fingerprint).fetch_one(&self.pool).await
-            .map_err(|e| internal_db_error(e, "login rate limit"))?;
-        if attempts > 30 { return Err(ConnectError::unauthenticated("invalid email or password")); }
+        let ip_fingerprint = ip_rate_limit_fingerprint(&client_ip)?;
+        let locked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM identity_auth_attempts WHERE email_fingerprint=$1 AND ip_fingerprint=$2 AND locked_until>now())"
+        ).bind(&email_fingerprint).bind(&ip_fingerprint).fetch_one(&self.pool).await
+            .map_err(|e| internal_db_error(e, "login throttle lookup"))?;
+        if locked {
+            return Err(ConnectError::unauthenticated("invalid email or password"));
+        }
         let row = sqlx::query("SELECT id, password_hash, status FROM accounts WHERE email_normalized=$1")
             .bind(&email).fetch_optional(&self.pool).await
             .map_err(|e| internal_db_error(e, "login lookup"))?;
@@ -283,14 +324,20 @@ impl IdentityServiceImpl {
             ),
             None => (None, dummy_password_hash().to_owned(), 0),
         };
+        // Capacity rejection happens before any failure is recorded. Only a
+        // completed password verification can advance the per-email/IP backoff.
         let password_valid = verify_password(password, password_hash, self.argon2_slots.clone()).await?;
         if !password_valid || status != 2 {
+            sqlx::query(
+                "INSERT INTO identity_auth_attempts (email_fingerprint,ip_fingerprint,failed_attempts,window_started_at,locked_until) VALUES ($1,$2,1,now(),NULL) ON CONFLICT (email_fingerprint,ip_fingerprint) DO UPDATE SET failed_attempts=CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN 1 ELSE identity_auth_attempts.failed_attempts+1 END, window_started_at=CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN now() ELSE identity_auth_attempts.window_started_at END, locked_until=CASE WHEN (CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN 1 ELSE identity_auth_attempts.failed_attempts+1 END) <= 5 THEN NULL ELSE now()+make_interval(secs => LEAST(60, power(2, LEAST(6, (CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN 1 ELSE identity_auth_attempts.failed_attempts+1 END)-5))::integer)) END"
+            ).bind(&email_fingerprint).bind(&ip_fingerprint).execute(&self.pool).await
+                .map_err(|e| internal_db_error(e, "login failed-attempt backoff"))?;
             return Err(ConnectError::unauthenticated("invalid email or password"));
         }
         let user_id = user_id.expect("active account lookup returns a user id");
-        sqlx::query("DELETE FROM identity_auth_attempts WHERE email_fingerprint=$1")
-            .bind(&email_fingerprint).execute(&self.pool).await
-            .map_err(|e| internal_db_error(e, "login rate limit reset"))?;
+        sqlx::query("DELETE FROM identity_auth_attempts WHERE email_fingerprint=$1 AND ip_fingerprint=$2")
+            .bind(&email_fingerprint).bind(&ip_fingerprint).execute(&self.pool).await
+            .map_err(|e| internal_db_error(e, "login throttle reset"))?;
         let session_id = Uuid::new_v4();
         let refresh_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
         let family_expires_at = now_unix() + REFRESH_TOKEN_TTL_DAYS as u64 * 86_400;
@@ -530,8 +577,15 @@ impl IdentityService for IdentityServiceImpl {
     async fn register(&self, _ctx: RequestContext, request: ServiceRequest<'_, RegisterRequest>) -> ServiceResult<RegisterResponse> {
         self.register(request.email.to_string(), request.password.to_string(), request.display_name.to_string()).await
     }
-    async fn login(&self, _ctx: RequestContext, request: ServiceRequest<'_, LoginRequest>) -> ServiceResult<LoginResponse> {
-        self.login(request.email.to_string(), request.password.to_string()).await
+    async fn login(&self, ctx: RequestContext, request: ServiceRequest<'_, LoginRequest>) -> ServiceResult<LoginResponse> {
+        // NGINX overwrites X-Forwarded-For with the socket peer address.
+        // Direct service exposure is not supported in production.
+        let client_ip = ctx.header("x-forwarded-for")
+            .and_then(|value| value.to_str().ok())
+            .filter(|value| !value.is_empty() && value.len() <= 64)
+            .unwrap_or("unknown")
+            .to_owned();
+        self.login(request.email.to_string(), request.password.to_string(), client_ip).await
     }
     async fn refresh_session(&self, _ctx: RequestContext, request: ServiceRequest<'_, RefreshSessionRequest>) -> ServiceResult<RefreshSessionResponse> {
         self.refresh(request.refresh_token.to_string()).await
