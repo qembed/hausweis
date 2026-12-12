@@ -51,7 +51,6 @@ jobs:
               - 'crates/hausweis-proto/build.rs'
               - 'crates/hausweis-proto/Cargo.toml'
               - 'crates/hausweis-proto/src/**'
-              - '.github/workflows/ci.yml'
             platform:
               - 'crates/hausweis-auth-context/**'
               - 'crates/hausweis-rpc/**'
