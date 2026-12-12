@@ -1,6 +1,6 @@
 use std::{env, sync::{Arc, OnceLock}, time::{SystemTime, UNIX_EPOCH}};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
-use ring::aead::{self, Aad, LessSafeKey, Nonce, UnboundKey};
+use ring::{aead::{self, Aad, LessSafeKey, Nonce, UnboundKey}, hmac};
 use base64::{engine::general_purpose::{URL_SAFE_NO_PAD, STANDARD}, Engine as _};
 use buffa::Message;
 use buffa_types::google::protobuf::Timestamp;
@@ -37,6 +37,20 @@ fn random_token() -> Result<String, String> {
 
 fn token_hash(token: &str) -> Vec<u8> {
     digest(&SHA256, token.as_bytes()).as_ref().to_vec()
+}
+
+fn email_rate_limit_fingerprint(email: &str) -> Result<Vec<u8>, ConnectError> {
+    let path = env::var("IDENTITY_DELIVERY_ENCRYPTION_KEY_PATH")
+        .map_err(|_| ConnectError::unavailable("Identity rate-limit key is not configured"))?;
+    let encoded = std::fs::read_to_string(path)
+        .map_err(|_| ConnectError::unavailable("Identity rate-limit key is unavailable"))?;
+    let key_bytes = STANDARD.decode(encoded.trim())
+        .map_err(|_| ConnectError::internal("Identity rate-limit key is invalid"))?;
+    let mut derivation_input = b"hausweis-identity-email-rate-limit-v1".to_vec();
+    derivation_input.extend_from_slice(&key_bytes);
+    let derived_key = digest(&SHA256, &derivation_input);
+    let key = hmac::Key::new(hmac::HMAC_SHA256, derived_key.as_ref());
+    Ok(hmac::sign(&key, email.as_bytes()).as_ref().to_vec())
 }
 
 fn validate_email(email: &str) -> bool {
@@ -230,6 +244,13 @@ impl IdentityServiceImpl {
 
     async fn login(&self, email: String, password: String) -> ServiceResult<LoginResponse> {
         let email = email.trim().to_lowercase();
+        if email.len() > 254 { return Err(ConnectError::unauthenticated("invalid email or password")); }
+        let email_fingerprint = email_rate_limit_fingerprint(&email)?;
+        let attempts: i32 = sqlx::query_scalar(
+            "INSERT INTO identity_auth_attempts (email_fingerprint, attempts, window_started_at) VALUES ($1, 1, now()) ON CONFLICT (email_fingerprint) DO UPDATE SET attempts = CASE WHEN identity_auth_attempts.window_started_at <= now() - interval '15 minutes' THEN 1 ELSE identity_auth_attempts.attempts + 1 END, window_started_at = CASE WHEN identity_auth_attempts.window_started_at <= now() - interval '15 minutes' THEN now() ELSE identity_auth_attempts.window_started_at END RETURNING attempts"
+        ).bind(&email_fingerprint).fetch_one(&self.pool).await
+            .map_err(|e| internal_db_error(e, "login rate limit"))?;
+        if attempts > 30 { return Err(ConnectError::unauthenticated("invalid email or password")); }
         let row = sqlx::query("SELECT id, password_hash, status FROM accounts WHERE email_normalized=$1")
             .bind(&email).fetch_optional(&self.pool).await
             .map_err(|e| internal_db_error(e, "login lookup"))?;
@@ -246,6 +267,9 @@ impl IdentityServiceImpl {
             return Err(ConnectError::unauthenticated("invalid email or password"));
         }
         let user_id = user_id.expect("active account lookup returns a user id");
+        sqlx::query("DELETE FROM identity_auth_attempts WHERE email_fingerprint=$1")
+            .bind(&email_fingerprint).execute(&self.pool).await
+            .map_err(|e| internal_db_error(e, "login rate limit reset"))?;
         let session_id = Uuid::new_v4();
         let refresh_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
         let (access_token, access_token_expires_at) = access_token(&user_id.to_string(), &session_id.to_string())?;
