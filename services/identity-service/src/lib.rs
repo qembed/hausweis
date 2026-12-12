@@ -1,5 +1,6 @@
-use std::{env, sync::OnceLock, time::{SystemTime, UNIX_EPOCH}};
+use std::{env, sync::{Arc, OnceLock}, time::{SystemTime, UNIX_EPOCH}};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
+use ring::aead::{self, Aad, LessSafeKey, Nonce, UnboundKey};
 use base64::{engine::general_purpose::{URL_SAFE_NO_PAD, STANDARD}, Engine as _};
 use buffa::Message;
 use buffa_types::google::protobuf::Timestamp;
@@ -62,8 +63,9 @@ fn hash_password_sync(password: String) -> Result<String, String> {
         .map(|hash| hash.to_string()).map_err(|e| e.to_string())
 }
 
-async fn hash_password(password: String) -> Result<String, ConnectError> {
-    tokio::task::spawn_blocking(move || hash_password_sync(password)).await
+async fn hash_password(password: String, slots: Arc<tokio::sync::Semaphore>) -> Result<String, ConnectError> {
+    let permit = slots.try_acquire_owned().map_err(|_| ConnectError::unavailable("password processing capacity is busy"))?;
+    tokio::task::spawn_blocking(move || { let _permit = permit; hash_password_sync(password) }).await
         .map_err(|_| ConnectError::internal("password hashing task failed"))?
         .map_err(|_| ConnectError::internal("password hashing failed"))
 }
@@ -82,8 +84,9 @@ fn dummy_password_hash() -> &'static str {
     })
 }
 
-async fn verify_password(password: String, encoded: String) -> Result<bool, ConnectError> {
-    tokio::task::spawn_blocking(move || verify_password_sync(password, encoded)).await
+async fn verify_password(password: String, encoded: String, slots: Arc<tokio::sync::Semaphore>) -> Result<bool, ConnectError> {
+    let permit = slots.try_acquire_owned().map_err(|_| ConnectError::unavailable("password processing capacity is busy"))?;
+    tokio::task::spawn_blocking(move || { let _permit = permit; verify_password_sync(password, encoded) }).await
         .map_err(|_| ConnectError::internal("password verification task failed"))
 }
 
@@ -132,15 +135,31 @@ fn access_token(user_id: &str, session_id: &str) -> Result<(String, Timestamp), 
     Ok((token, Timestamp::from_unix_secs(expires as i64)))
 }
 
-fn outbox_payload(user_id: &str, recipient: &str, display_name: &str, token: &str, expires_at: u64) -> Vec<u8> {
-    IdentityOutboxPayload {
-        user_id: user_id.to_owned(),
-        recipient: recipient.to_owned(),
-        display_name: display_name.to_owned(),
-        token: token.to_owned(),
-        expires_at_unix: expires_at as i64,
-        ..Default::default()
-    }.encode_to_vec()
+fn outbox_payload(user_id: &str) -> Vec<u8> {
+    IdentityOutboxPayload { user_id: user_id.to_owned(), ..Default::default() }.encode_to_vec()
+}
+
+fn encrypt_notification_secret(token: &str) -> Result<Vec<u8>, ConnectError> {
+    let path = env::var("IDENTITY_DELIVERY_ENCRYPTION_KEY_PATH").map_err(|_| ConnectError::unavailable("notification delivery encryption key is not configured"))?;
+    let encoded = std::fs::read_to_string(path).map_err(|_| ConnectError::unavailable("notification delivery encryption key is unavailable"))?;
+    let key_bytes = STANDARD.decode(encoded.trim()).map_err(|_| ConnectError::internal("notification delivery encryption key is invalid"))?;
+    let key = LessSafeKey::new(UnboundKey::new(&aead::AES_256_GCM, &key_bytes).map_err(|_| ConnectError::internal("notification delivery encryption key must be 32 bytes"))?);
+    let mut nonce_bytes = [0u8; 12];
+    SystemRandom::new().fill(&mut nonce_bytes).map_err(|_| ConnectError::internal("secure random generator unavailable"))?;
+    let nonce = Nonce::assume_unique_for_key(nonce_bytes);
+    let mut ciphertext = token.as_bytes().to_vec();
+    key.seal_in_place_append_tag(nonce, Aad::empty(), &mut ciphertext).map_err(|_| ConnectError::internal("notification delivery encryption failed"))?;
+    let mut envelope = nonce_bytes.to_vec();
+    envelope.extend_from_slice(&ciphertext);
+    Ok(envelope)
+}
+
+async fn enqueue_notification_delivery(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, delivery_type: &str, user_id: Uuid, recipient: &str, display_name: &str, token: &str, expires_at: u64) -> Result<(), ConnectError> {
+    let encrypted_payload = encrypt_notification_secret(token)?;
+    sqlx::query("INSERT INTO identity_notification_deliveries (id,delivery_type,user_id,recipient,display_name,encrypted_payload,expires_at) VALUES ($1,$2,$3,$4,$5,$6,to_timestamp($7))")
+        .bind(Uuid::new_v4()).bind(delivery_type).bind(user_id).bind(recipient).bind(display_name).bind(encrypted_payload).bind(expires_at as i64)
+        .execute(&mut **tx).await.map_err(|e| internal_db_error(e, "notification delivery insert"))?;
+    Ok(())
 }
 
 async fn enqueue_outbox(
@@ -162,10 +181,15 @@ fn internal_db_error(error: sqlx::Error, context: &'static str) -> ConnectError 
 #[derive(Clone)]
 pub struct IdentityServiceImpl {
     pool: PgPool,
+    argon2_slots: Arc<tokio::sync::Semaphore>,
 }
 
 impl IdentityServiceImpl {
-    pub fn new(pool: PgPool) -> Self { Self { pool } }
+    pub fn new(pool: PgPool) -> Self {
+        let limit = env::var("ARGON2_MAX_CONCURRENCY").ok().and_then(|v| v.parse::<usize>().ok())
+            .filter(|v| (1..=64).contains(v)).unwrap_or(4);
+        Self { pool, argon2_slots: Arc::new(tokio::sync::Semaphore::new(limit)) }
+    }
 
     async fn register(&self, email: String, password: String, display_name: String) -> ServiceResult<RegisterResponse> {
         let email = email.trim().to_lowercase();
@@ -173,7 +197,7 @@ impl IdentityServiceImpl {
         if !validate_email(&email) { return Err(ConnectError::invalid_argument("valid email is required")); }
         if display_name.is_empty() || display_name.len() > 120 { return Err(ConnectError::invalid_argument("display name must be between 1 and 120 bytes")); }
         validate_password(&password)?;
-        let password_hash = hash_password(password).await?;
+        let password_hash = hash_password(password, self.argon2_slots.clone()).await?;
         let verification_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
         let user_id = Uuid::new_v4();
         let created_at = now_unix();
@@ -190,8 +214,9 @@ impl IdentityServiceImpl {
         sqlx::query("INSERT INTO email_verification_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,now() + interval '24 hours')")
             .bind(Uuid::new_v4()).bind(user_id).bind(token_hash(&verification_token)).execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "register verification token"))?;
-        enqueue_outbox(&mut tx, "identity.account.registered", outbox_payload(&user_id.to_string(), &email, &display_name, "", 0)).await?;
-        enqueue_outbox(&mut tx, "identity.email_verification.requested", outbox_payload(&user_id.to_string(), &email, &display_name, &verification_token, expires_at)).await?;
+        enqueue_outbox(&mut tx, "identity.account.registered", outbox_payload(&user_id.to_string())).await?;
+        enqueue_outbox(&mut tx, "identity.email_verification.requested", outbox_payload(&user_id.to_string())).await?;
+        enqueue_notification_delivery(&mut tx, "email_verification", user_id, &email, &display_name, &verification_token, expires_at).await?;
         tx.commit().await.map_err(|e| internal_db_error(e, "register commit"))?;
         Response::ok(RegisterResponse {
             user_id: user_id.to_string(),
@@ -214,7 +239,7 @@ impl IdentityServiceImpl {
             ),
             None => (None, dummy_password_hash().to_owned(), 0),
         };
-        let password_valid = verify_password(password, password_hash).await?;
+        let password_valid = verify_password(password, password_hash, self.argon2_slots.clone()).await?;
         if !password_valid || status != 2 {
             return Err(ConnectError::unauthenticated("invalid email or password"));
         }
@@ -296,7 +321,7 @@ impl IdentityServiceImpl {
         if activated.rows_affected() != 1 {
             return Err(ConnectError::failed_precondition("account cannot be activated"));
         }
-        enqueue_outbox(&mut tx, "identity.account.activated", outbox_payload(&user_id.to_string(), "", "", "", now_unix())).await?;
+        enqueue_outbox(&mut tx, "identity.account.activated", outbox_payload(&user_id.to_string())).await?;
         tx.commit().await.map_err(|e| internal_db_error(e, "verify email commit"))?;
         Response::ok(VerifyEmailResponse { verified: true, ..Default::default() })
     }
@@ -320,7 +345,8 @@ impl IdentityServiceImpl {
             sqlx::query("INSERT INTO password_reset_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,now() + interval '30 minutes')")
                 .bind(Uuid::new_v4()).bind(user_id).bind(token_hash(&token)).execute(&mut *tx).await
                 .map_err(|e| internal_db_error(e, "password reset token"))?;
-            enqueue_outbox(&mut tx, "identity.password_reset.requested", outbox_payload(&user_id.to_string(), &recipient, &display_name, &token, expires_at)).await?;
+            enqueue_outbox(&mut tx, "identity.password_reset.requested", outbox_payload(&user_id.to_string())).await?;
+            enqueue_notification_delivery(&mut tx, "password_reset", user_id, &recipient, &display_name, &token, expires_at).await?;
             tx.commit().await.map_err(|e| internal_db_error(e, "password reset commit"))?;
         }
         Response::ok(RequestPasswordResetResponse { accepted: true, ..Default::default() })
