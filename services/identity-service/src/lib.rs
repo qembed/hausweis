@@ -502,14 +502,36 @@ impl IdentityServiceImpl {
 
     async fn verify_email(&self, token: String) -> ServiceResult<VerifyEmailResponse> {
         let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "verify email begin"))?;
-        let row = sqlx::query("SELECT id,user_id FROM email_verification_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE")
-            .bind(token_hash(&token)).fetch_optional(&mut *tx).await.map_err(|e| internal_db_error(e, "verify email lookup"))?;
-        let Some(row) = row else { return Err(ConnectError::failed_precondition("verification token is invalid or expired")); };
-        let token_id: Uuid = row.try_get("id").map_err(|e| internal_db_error(e, "verify email token id"))?;
-        let user_id: Uuid = row.try_get("user_id").map_err(|e| internal_db_error(e, "verify email user id"))?;
-        sqlx::query("UPDATE email_verification_tokens SET consumed_at=now() WHERE id=$1").bind(token_id).execute(&mut *tx).await
+        let token_digest = token_hash(&token);
+        let candidate = sqlx::query("SELECT id,user_id FROM email_verification_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now()")
+            .bind(&token_digest).fetch_optional(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "verify email candidate lookup"))?;
+        let Some(candidate) = candidate else {
+            return Err(ConnectError::failed_precondition("verification token is invalid or expired"));
+        };
+        let token_id: Uuid = candidate.try_get("id").map_err(|e| internal_db_error(e, "verify email token id"))?;
+        let user_id: Uuid = candidate.try_get("user_id").map_err(|e| internal_db_error(e, "verify email user id"))?;
+
+        // Keep the lock order identical to pending-account replacement:
+        // account first, verification token second. This prevents a deadlock
+        // between a simultaneous re-registration and token consumption.
+        let account_status: Option<i16> = sqlx::query_scalar("SELECT status FROM accounts WHERE id=$1 FOR UPDATE")
+            .bind(user_id).fetch_optional(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "verify email account lock"))?;
+        if account_status != Some(1) {
+            return Err(ConnectError::failed_precondition("account cannot be activated"));
+        }
+        let locked_token = sqlx::query("SELECT id FROM email_verification_tokens WHERE id=$1 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE")
+            .bind(token_id).fetch_optional(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "verify email token lock"))?;
+        if locked_token.is_none() {
+            return Err(ConnectError::failed_precondition("verification token is invalid or expired"));
+        }
+        sqlx::query("UPDATE email_verification_tokens SET consumed_at=now() WHERE id=$1")
+            .bind(token_id).execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "verify email consume"))?;
-        let activated = sqlx::query("UPDATE accounts SET status=2,email_verified_at=now(),updated_at=now() WHERE id=$1 AND status=1").bind(user_id).execute(&mut *tx).await
+        let activated = sqlx::query("UPDATE accounts SET status=2,email_verified_at=now(),updated_at=now() WHERE id=$1 AND status=1")
+            .bind(user_id).execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "verify email activate"))?;
         if activated.rows_affected() != 1 {
             return Err(ConnectError::failed_precondition("account cannot be activated"));
