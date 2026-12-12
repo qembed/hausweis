@@ -361,7 +361,7 @@ impl IdentityServiceImpl {
             .bind(&token_digest).fetch_one(&self.pool).await
             .map_err(|e| internal_db_error(e, "reset password precheck"))?;
         if !token_exists { return Err(ConnectError::failed_precondition("password reset token is invalid or expired")); }
-        let new_hash = hash_password(new_password).await?;
+        let new_hash = hash_password(new_password, self.argon2_slots.clone()).await?;
         let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "reset password begin"))?;
         let row = sqlx::query("SELECT id,user_id FROM password_reset_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE")
             .bind(token_digest).fetch_optional(&mut *tx).await.map_err(|e| internal_db_error(e, "reset password lookup"))?;
