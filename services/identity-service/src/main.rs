@@ -52,6 +52,16 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             {
                 tracing::error!(%error, "expired Identity login throttle cleanup failed");
             }
+            if let Err(error) = sqlx::query("DELETE FROM identity_verification_resend_limits WHERE window_started_at < now() - interval '2 days'")
+                .execute(&cleanup_pool).await
+            {
+                tracing::error!(%error, "expired Identity verification resend limits cleanup failed");
+            }
+            if let Err(error) = sqlx::query("UPDATE sessions SET replacement_refresh_token_encrypted=NULL WHERE replaced_at < now() - interval '15 seconds' AND replacement_refresh_token_encrypted IS NOT NULL")
+                .execute(&cleanup_pool).await
+            {
+                tracing::error!(%error, "expired refresh retry envelopes cleanup failed");
+            }
         }
     });
     run_with_routes_and_connect_public_methods(
@@ -64,6 +74,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             "/hausweis.identity.v1.IdentityService/Login",
             "/hausweis.identity.v1.IdentityService/RefreshSession",
             "/hausweis.identity.v1.IdentityService/Logout",
+            "/hausweis.identity.v1.IdentityService/ResendVerification",
             "/hausweis.identity.v1.IdentityService/VerifyEmail",
             "/hausweis.identity.v1.IdentityService/RequestPasswordReset",
             "/hausweis.identity.v1.IdentityService/ResetPassword",
