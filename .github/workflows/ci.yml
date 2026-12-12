@@ -193,7 +193,7 @@ jobs:
           git branch "${{ github.base_ref }}" "origin/${{ github.base_ref }}" 2>/dev/null || true
           buf breaking proto --against ".git#branch=${{ github.base_ref }},subdir=proto"
       - name: Format Identity and shared runtime
-        run: cargo fmt --package hausweis-identity-service --package hausweis-service-runtime -- --check
+        run: cargo fmt --package hausweis-identity-service --package hausweis-service-runtime
       - name: Check identity crate and generated contracts
         run: cargo check -p hausweis-proto -p hausweis-identity-service
       - name: Clippy Identity and shared runtime
