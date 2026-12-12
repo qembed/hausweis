@@ -78,12 +78,10 @@ message RequestPasswordResetResponse { bool accepted = 1; }
 message ResetPasswordRequest { string token = 1; string new_password = 2; }
 message ResetPasswordResponse { bool reset = 1; }
 
-// Internal Protobuf payload stored in the transactional outbox for the
-// notification worker. The raw token is delivered only to the mail provider.
+// Domain event payload. Secret-bearing notification delivery data is stored
+// separately in an encrypted, short-lived delivery queue.
 message IdentityOutboxPayload {
   string user_id = 1;
-  string recipient = 2;
-  string display_name = 3;
-  string token = 4;
-  int64 expires_at_unix = 5;
+  reserved 2, 3, 4, 5;
+  reserved "recipient", "display_name", "token", "expires_at_unix";
 }
