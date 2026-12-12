@@ -19,3 +19,10 @@ CREATE INDEX identity_notification_deliveries_pending_idx
     WHERE delivered_at IS NULL;
 CREATE INDEX identity_notification_deliveries_expiry_idx
     ON identity_notification_deliveries (expires_at);
+
+CREATE TABLE identity_auth_attempts (
+    email_fingerprint bytea PRIMARY KEY,
+    attempts integer NOT NULL CHECK (attempts > 0),
+    window_started_at timestamptz NOT NULL
+);
+CREATE INDEX identity_auth_attempts_window_idx ON identity_auth_attempts (window_started_at);
