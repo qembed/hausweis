@@ -47,6 +47,8 @@ rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" password: \"$
 grep -q 'ACCOUNT_STATUS_PENDING_VERIFICATION' /tmp/register.txt
 USER_ID="$(sed -n 's/^user_id: "\(.*\)"$/\1/p' /tmp/register.txt)"
 [[ -n "$USER_ID" ]]
+DELIVERY_BYTES="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT octet_length(encrypted_payload) FROM identity_notification_deliveries WHERE delivery_type = '\''email_verification'\'' ORDER BY created_at DESC LIMIT 1"')"
+[[ "$DELIVERY_BYTES" -ge 28 ]]
 
 echo "2/8 Reject login until email verification"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 401 >/dev/null
