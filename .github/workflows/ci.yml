@@ -235,7 +235,7 @@ jobs:
       - name: Validate Compose configuration
         run: docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml -f /tmp/identity-ci.override.yml config --quiet
       - name: Validate NGINX Gateway configuration
-        run: docker run --rm -v "$PWD/infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/infrastructure/nginx/proxy_params:/etc/nginx/proxy_params:ro" nginx:1.29.4-alpine nginx -t
+        run: docker run --rm --add-host identity-service:127.0.0.1 --add-host organization-service:127.0.0.1 --add-host access-control-service:127.0.0.1 --add-host house-passport-service:127.0.0.1 -v "$PWD/infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/infrastructure/nginx/proxy_params:/etc/nginx/proxy_params:ro" nginx:1.29.4-alpine nginx -t
       - name: Validate Identity smoke-test script
         run: bash -n services/identity-service/tests/identity-smoke.sh
       - name: Build and start only PostgreSQL and Identity
