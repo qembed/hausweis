@@ -9,7 +9,7 @@ use hausweis_proto::proto::hausweis::identity::v1::{
     AccountStatus, IdentityOutboxPayload, IdentityService,
     LoginRequest, LoginResponse, LogoutRequest, LogoutResponse,
     RefreshSessionRequest, RefreshSessionResponse, RegisterRequest, RegisterResponse,
-    RequestPasswordResetRequest, RequestPasswordResetResponse, ResetPasswordRequest,
+    RequestPasswordResetRequest, RequestPasswordResetResponse, ResendVerificationRequest, ResendVerificationResponse, ResetPasswordRequest,
     ResetPasswordResponse, VerifyEmailRequest, VerifyEmailResponse,
 };
 use ring::{digest::{digest, SHA256}, rand::{SecureRandom, SystemRandom}, signature::{Ed25519KeyPair, KeyPair}};
@@ -409,6 +409,47 @@ impl IdentityServiceImpl {
         Response::ok(LogoutResponse { revoked: result.rows_affected() > 0, ..Default::default() })
     }
 
+    async fn resend_verification(&self, email: String) -> ServiceResult<ResendVerificationResponse> {
+        let normalized_email = email.trim().to_lowercase();
+        // Keep the response indistinguishable for malformed, unknown, active and
+        // throttled accounts so this endpoint cannot be used for enumeration.
+        if !validate_email(&normalized_email) {
+            return Response::ok(ResendVerificationResponse { accepted: true, ..Default::default() });
+        }
+        let fingerprint = email_rate_limit_fingerprint(&normalized_email)?;
+        let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "resend verification begin"))?;
+        let permitted: Option<i32> = sqlx::query_scalar(
+            "INSERT INTO identity_verification_resend_limits (email_fingerprint,requests,window_started_at,last_requested_at) VALUES ($1,1,now(),now()) ON CONFLICT (email_fingerprint) DO UPDATE SET requests=CASE WHEN identity_verification_resend_limits.window_started_at <= now()-interval '24 hours' THEN 1 ELSE identity_verification_resend_limits.requests+1 END, window_started_at=CASE WHEN identity_verification_resend_limits.window_started_at <= now()-interval '24 hours' THEN now() ELSE identity_verification_resend_limits.window_started_at END, last_requested_at=now() WHERE (identity_verification_resend_limits.window_started_at <= now()-interval '24 hours' OR identity_verification_resend_limits.requests < 5) AND (identity_verification_resend_limits.last_requested_at <= now()-interval '5 minutes' OR identity_verification_resend_limits.window_started_at <= now()-interval '24 hours') RETURNING requests"
+        ).bind(&fingerprint).fetch_optional(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "resend verification throttle"))?;
+        if permitted.is_none() {
+            tx.commit().await.map_err(|e| internal_db_error(e, "resend throttled commit"))?;
+            return Response::ok(ResendVerificationResponse { accepted: true, ..Default::default() });
+        }
+        let account = sqlx::query("SELECT id,email,display_name FROM accounts WHERE email_normalized=$1 AND status=1")
+            .bind(&normalized_email).fetch_optional(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "resend verification account lookup"))?;
+        let Some(account) = account else {
+            tx.commit().await.map_err(|e| internal_db_error(e, "resend unknown account commit"))?;
+            return Response::ok(ResendVerificationResponse { accepted: true, ..Default::default() });
+        };
+        let user_id: Uuid = account.try_get("id").map_err(|e| internal_db_error(e, "resend user id"))?;
+        let recipient: String = account.try_get("email").map_err(|e| internal_db_error(e, "resend recipient"))?;
+        let display_name: String = account.try_get("display_name").map_err(|e| internal_db_error(e, "resend display name"))?;
+        let token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
+        let expires_at = now_unix() + VERIFICATION_TOKEN_TTL_HOURS * 3600;
+        sqlx::query("UPDATE email_verification_tokens SET consumed_at=COALESCE(consumed_at,now()) WHERE user_id=$1 AND consumed_at IS NULL")
+            .bind(user_id).execute(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "resend invalidate previous tokens"))?;
+        sqlx::query("INSERT INTO email_verification_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,to_timestamp($4))")
+            .bind(Uuid::new_v4()).bind(user_id).bind(token_hash(&token)).bind(expires_at as i64)
+            .execute(&mut *tx).await.map_err(|e| internal_db_error(e, "resend create token"))?;
+        enqueue_outbox(&mut tx, "identity.email_verification.requested", outbox_payload(&user_id.to_string())).await?;
+        enqueue_notification_delivery(&mut tx, "email_verification", user_id, &recipient, &display_name, &token, expires_at).await?;
+        tx.commit().await.map_err(|e| internal_db_error(e, "resend verification commit"))?;
+        Response::ok(ResendVerificationResponse { accepted: true, ..Default::default() })
+    }
+
     async fn verify_email(&self, token: String) -> ServiceResult<VerifyEmailResponse> {
         let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "verify email begin"))?;
         let row = sqlx::query("SELECT id,user_id FROM email_verification_tokens WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE")
@@ -494,6 +535,9 @@ impl IdentityService for IdentityServiceImpl {
     }
     async fn logout(&self, _ctx: RequestContext, request: ServiceRequest<'_, LogoutRequest>) -> ServiceResult<LogoutResponse> {
         self.logout(request.refresh_token.to_string()).await
+    }
+    async fn resend_verification(&self, _ctx: RequestContext, request: ServiceRequest<'_, ResendVerificationRequest>) -> ServiceResult<ResendVerificationResponse> {
+        self.resend_verification(request.email.to_string()).await
     }
     async fn verify_email(&self, _ctx: RequestContext, request: ServiceRequest<'_, VerifyEmailRequest>) -> ServiceResult<VerifyEmailResponse> {
         self.verify_email(request.token.to_string()).await
