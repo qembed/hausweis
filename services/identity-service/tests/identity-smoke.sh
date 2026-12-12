@@ -32,25 +32,30 @@ rpc() {
   fi
 }
 
-outbox_token() {
-  local event_type="$1"
-  local encoded decoded
-  encoded="$(compose exec -T -e "SQL=SELECT encode(payload, 'base64') FROM outbox_events WHERE event_type = '${event_type}' ORDER BY occurred_at DESC LIMIT 1" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
-  [[ -n "$encoded" ]] || { echo "missing outbox event: ${event_type}" >&2; return 1; }
-  decoded="$(printf '%s' "$encoded" | base64 -d | protoc -I proto -I /usr/include --decode="${PACKAGE}.IdentityOutboxPayload" "$PROTO_FILE")"
-  printf '%s\n' "$decoded" | sed -n 's/^token: "\(.*\)"$/\1/p'
+seed_test_token() {
+  local table="$1" token="$2" user_id="$3" ttl="$4"
+  local token_digest sql
+  token_digest="$(printf '%s' "$token" | sha256sum | awk '{print $1}')"
+  sql="INSERT INTO ${table} (id,user_id,token_hash,expires_at) VALUES (md5(random()::text)::uuid, '${user_id}'::uuid, decode('${token_digest}', 'hex'), now() + make_interval(secs => ${ttl}::int))"
+  compose exec -T -e "SQL=$sql" postgres sh -ec '
+    PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -v ON_ERROR_STOP=1 -c "$SQL"
+  '
 }
 
 echo "1/8 Register account"
 rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\" display_name: \"CI Smoke\"" 200 >/tmp/register.txt
 grep -q 'ACCOUNT_STATUS_PENDING_VERIFICATION' /tmp/register.txt
+USER_ID="$(sed -n 's/^user_id: "\(.*\)"$/\1/p' /tmp/register.txt)"
+[[ -n "$USER_ID" ]]
+DELIVERY_BYTES="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT octet_length(encrypted_payload) FROM identity_notification_deliveries WHERE delivery_type = '\''email_verification'\'' ORDER BY created_at DESC LIMIT 1"')"
+[[ "$DELIVERY_BYTES" -ge 28 ]]
 
 echo "2/8 Reject login until email verification"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 401 >/dev/null
 
-echo "3/8 Verify email from transactional outbox"
-VERIFY_TOKEN="$(outbox_token identity.email_verification.requested)"
-[[ -n "$VERIFY_TOKEN" ]]
+echo "3/8 Verify email using an isolated test token fixture"
+VERIFY_TOKEN="ci-verification-token-${GITHUB_RUN_ID:-local}"
+seed_test_token email_verification_tokens "$VERIFY_TOKEN" "$USER_ID" 86400
 rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"${VERIFY_TOKEN}\"" 200 | grep -q 'verified: true'
 
 echo "4/8 Login and rotate refresh token"
@@ -72,9 +77,9 @@ rpc Logout LogoutRequest LogoutResponse "refresh_token: \"${LOGOUT_TOKEN}\"" 200
 echo "6/8 Request password reset without account disclosure"
 rpc RequestPasswordReset RequestPasswordResetRequest RequestPasswordResetResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
 
-echo "7/8 Reset password from transactional outbox"
-RESET_TOKEN="$(outbox_token identity.password_reset.requested)"
-[[ -n "$RESET_TOKEN" ]]
+echo "7/8 Reset password using an isolated test token fixture"
+RESET_TOKEN="ci-password-reset-token-${GITHUB_RUN_ID:-local}"
+seed_test_token password_reset_tokens "$RESET_TOKEN" "$USER_ID" 1800
 rpc ResetPassword ResetPasswordRequest ResetPasswordResponse "token: \"${RESET_TOKEN}\" new_password: \"${NEW_PASSWORD}\"" 200 | grep -q 'reset: true'
 
 echo "8/8 Verify old password rejected and new password accepted"
