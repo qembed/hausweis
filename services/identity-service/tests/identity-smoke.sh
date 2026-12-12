@@ -57,6 +57,7 @@ DELIVERY_BYTES="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASS
 [[ "$DELIVERY_BYTES" -ge 28 ]]
 
 echo "2/9 Reject login until the replacement email verification is completed"
+rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 401 >/dev/null
 
 echo "3/9 Resend verification without disclosing account existence"
 rpc ResendVerification ResendVerificationRequest ResendVerificationResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
@@ -106,7 +107,6 @@ rpc ResetPassword ResetPasswordRequest ResetPasswordResponse "token: \"${RESET_T
 
 echo "9/9 Verify replaced and reset passwords"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 401 >/dev/null
-rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 401 >/dev/null
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 200 >/dev/null
 
 echo "Identity lifecycle smoke test passed."
