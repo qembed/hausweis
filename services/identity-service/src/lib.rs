@@ -437,7 +437,7 @@ impl IdentityServiceImpl {
         let recipient: String = account.try_get("email").map_err(|e| internal_db_error(e, "resend recipient"))?;
         let display_name: String = account.try_get("display_name").map_err(|e| internal_db_error(e, "resend display name"))?;
         let token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
-        let expires_at = now_unix() + VERIFICATION_TOKEN_TTL_HOURS * 3600;
+        let expires_at = now_unix() + VERIFICATION_TOKEN_TTL_HOURS as u64 * 3600;
         sqlx::query("UPDATE email_verification_tokens SET consumed_at=COALESCE(consumed_at,now()) WHERE user_id=$1 AND consumed_at IS NULL")
             .bind(user_id).execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "resend invalidate previous tokens"))?;
