@@ -47,10 +47,17 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             {
                 tracing::error!(%error, "expired Identity notification delivery cleanup failed");
             }
-            if let Err(error) = sqlx::query("DELETE FROM identity_auth_attempts WHERE window_started_at < now() - interval '1 day'")
+            if let Err(error) = sqlx::query("DELETE FROM identity_auth_attempts WHERE window_started_at < now() - interval '1 day' OR (locked_until IS NOT NULL AND locked_until < now() - interval '1 hour')")
                 .execute(&cleanup_pool).await
             {
                 tracing::error!(%error, "expired Identity login throttle cleanup failed");
+            }
+            // Verification tokens expire after 24 hours; retain pending accounts
+            // for a further 24-hour recovery window, then cascade-delete them.
+            if let Err(error) = sqlx::query("DELETE FROM accounts WHERE status=1 AND created_at < now() - interval '48 hours'")
+                .execute(&cleanup_pool).await
+            {
+                tracing::error!(%error, "expired pending Identity account cleanup failed");
             }
             if let Err(error) = sqlx::query("DELETE FROM identity_verification_resend_limits WHERE window_started_at < now() - interval '2 days'")
                 .execute(&cleanup_pool).await
