@@ -30,7 +30,7 @@ The service is exposed through the shared ConnectRPC + Protobuf endpoint:
 - Password reset revokes all refresh sessions. Existing access tokens remain valid until their short expiry.
 - Login uses a dummy Argon2id hash for unknown email addresses; it is precomputed at service startup.
 - Re-registering an email with an unverified (`pending`) account replaces its password and display name, invalidates all prior verification tokens and removes queued undelivered verification messages before issuing a fresh token. This prevents an attacker-created pending account from being activated by the legitimate email owner with the attacker's password. Active accounts cannot be overwritten by registration.
-- Abandoned pending accounts are deleted after 48 hours (24-hour verification-token lifetime plus a 24-hour recovery window); dependent tokens and undelivered notifications are removed by foreign-key cascade.
+- Pending accounts are deleted 48 hours after their last registration/verification replacement (24-hour verification-token lifetime plus a 24-hour recovery window); dependent tokens and undelivered notifications are removed by foreign-key cascade.
 - Runtime JWT verification is fail-closed. Only health/readiness endpoints and exact RPC paths explicitly allowlisted by Identity are public. The Identity allowlist includes the credential/token-based account lifecycle RPCs and the public JWKS endpoint.
 
 ## Domain outbox and notification delivery
