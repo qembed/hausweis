@@ -53,36 +53,48 @@ DELIVERY_BYTES="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASS
 echo "2/8 Reject login until email verification"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 401 >/dev/null
 
-echo "3/8 Verify email using an isolated test token fixture"
+echo "3/9 Resend verification without disclosing account existence"
+rpc ResendVerification ResendVerificationRequest ResendVerificationResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
+rpc ResendVerification ResendVerificationRequest ResendVerificationResponse "email: \"unknown-${EMAIL}\"" 200 | grep -q 'accepted: true'
+DELIVERY_COUNT="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT count(*) FROM identity_notification_deliveries WHERE delivery_type = '\''email_verification'\''"')"
+[[ "$DELIVERY_COUNT" -ge 2 ]]
+
+echo "4/9 Verify email using an isolated test token fixture"
 VERIFY_TOKEN="ci-verification-token-${GITHUB_RUN_ID:-local}"
 seed_test_token email_verification_tokens "$VERIFY_TOKEN" "$USER_ID" 86400
 rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"${VERIFY_TOKEN}\"" 200 | grep -q 'verified: true'
 
-echo "4/8 Login and rotate refresh token"
+echo "5/9 Rotate refresh token and make concurrent retry idempotent"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 200 >/tmp/login.txt
-REFRESH_TOKEN="$(sed -n 's/^refresh_token: "\(.*\)"$/\1/p' /tmp/login.txt)"
+REFRESH_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/login.txt)"
 [[ -n "$REFRESH_TOKEN" ]]
 rpc RefreshSession RefreshSessionRequest RefreshSessionResponse "refresh_token: \"${REFRESH_TOKEN}\"" 200 >/tmp/refresh.txt
-ROTATED_TOKEN="$(sed -n 's/^refresh_token: "\(.*\)"$/\1/p' /tmp/refresh.txt)"
+ROTATED_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/refresh.txt)"
 [[ -n "$ROTATED_TOKEN" ]]
+rpc RefreshSession RefreshSessionRequest RefreshSessionResponse "refresh_token: \"${REFRESH_TOKEN}\"" 200 >/tmp/refresh-retry.txt
+RETRY_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/refresh-retry.txt)"
+[[ "$RETRY_TOKEN" == "$ROTATED_TOKEN" ]]
+
+echo "6/9 Replay revokes only the affected device family"
+rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 200 >/tmp/login2.txt
+OTHER_DEVICE_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/login2.txt)"
+[[ -n "$OTHER_DEVICE_TOKEN" ]]
+sleep 16
 rpc RefreshSession RefreshSessionRequest RefreshSessionResponse "refresh_token: \"${REFRESH_TOKEN}\"" 401 >/dev/null
 rpc RefreshSession RefreshSessionRequest RefreshSessionResponse "refresh_token: \"${ROTATED_TOKEN}\"" 401 >/dev/null
+rpc RefreshSession RefreshSessionRequest RefreshSessionResponse "refresh_token: \"${OTHER_DEVICE_TOKEN}\"" 200 >/tmp/other-device-refresh.txt
+OTHER_DEVICE_ROTATED="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/other-device-refresh.txt)"
+rpc Logout LogoutRequest LogoutResponse "refresh_token: \"${OTHER_DEVICE_ROTATED}\"" 200 | grep -q 'revoked: true'
 
-echo "5/8 Create a fresh session and logout"
-rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 200 >/tmp/login2.txt
-LOGOUT_TOKEN="$(sed -n 's/^refresh_token: "\(.*\)"$/\1/p' /tmp/login2.txt)"
-[[ -n "$LOGOUT_TOKEN" ]]
-rpc Logout LogoutRequest LogoutResponse "refresh_token: \"${LOGOUT_TOKEN}\"" 200 | grep -q 'revoked: true'
-
-echo "6/8 Request password reset without account disclosure"
+echo "7/9 Request password reset without account disclosure"
 rpc RequestPasswordReset RequestPasswordResetRequest RequestPasswordResetResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
 
-echo "7/8 Reset password using an isolated test token fixture"
+echo "8/9 Reset password using an isolated test token fixture"
 RESET_TOKEN="ci-password-reset-token-${GITHUB_RUN_ID:-local}"
 seed_test_token password_reset_tokens "$RESET_TOKEN" "$USER_ID" 1800
 rpc ResetPassword ResetPasswordRequest ResetPasswordResponse "token: \"${RESET_TOKEN}\" new_password: \"${NEW_PASSWORD}\"" 200 | grep -q 'reset: true'
 
-echo "8/8 Verify old password rejected and new password accepted"
+echo "9/9 Verify old password rejected and new password accepted"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 401 >/dev/null
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 200 >/dev/null
 
