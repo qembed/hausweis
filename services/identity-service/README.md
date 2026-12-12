@@ -8,8 +8,9 @@ The service is exposed through the shared ConnectRPC + Protobuf endpoint:
 
 - `Register`: creates a pending account and queues email verification.
 - `VerifyEmail`: consumes a single-use verification token and activates the account.
+- `ResendVerification`: queues a fresh verification email for pending accounts. It always returns the same accepted response, including for unknown/active addresses.
 - `Login`: authenticates an active account and creates a session.
-- `RefreshSession`: rotates the refresh token and issues a new access token.
+- `RefreshSession`: rotates the refresh token and issues a new access token. Each login creates a device/session family with a fixed 30-day absolute expiry. A duplicate refresh within a 15-second concurrency grace period returns the same successor token; replay after that window revokes only that family.
 - `Logout`: revokes the refresh-token session.
 - `RequestPasswordReset`: queues a reset notification without disclosing whether the email exists.
 - `ResetPassword`: consumes a single-use reset token, changes the password and revokes all refresh sessions.
@@ -22,7 +23,9 @@ The service is exposed through the shared ConnectRPC + Protobuf endpoint:
 - Passwords must be 12–128 bytes. Email addresses are normalized to lowercase for uniqueness.
 - Access tokens are Ed25519 JWTs with a 15-minute lifetime, issuer, audience, key ID and session ID.
 - Refresh tokens are 256-bit cryptographically random opaque values. Only SHA-256 digests are stored in PostgreSQL.
-- Refresh-token rotation is transactional. Reuse of a previously rotated token revokes all sessions for that account.
+- Refresh-token rotation is transactional and scoped to a session family. A family has a fixed 30-day absolute expiry; refreshing does not extend it. A duplicate refresh during the 15-second concurrency grace period returns the same successor refresh token (encrypted at rest on the predecessor row). A later replay revokes only that family, not the user's other devices.
+- Logout revokes the whole family for the supplied refresh token. Password reset revokes every family for the account.
+- Verification resend is limited to one request per five minutes and five requests per 24-hour window per keyed email fingerprint. Unknown and active accounts receive the same generic accepted response.
 - Email-verification tokens expire after 24 hours; password-reset tokens expire after 30 minutes. Only token digests are stored in their token tables.
 - Password reset revokes all refresh sessions. Existing access tokens remain valid until their short expiry.
 - Login uses a dummy Argon2id hash for unknown email addresses; it is precomputed at service startup.
@@ -70,4 +73,4 @@ With PostgreSQL and Identity running and `protoc` installed:
 bash services/identity-service/tests/identity-smoke.sh
 ```
 
-The test exercises registration, encrypted delivery queue insertion, pending-account login rejection, email activation, login, refresh rotation/replay detection, logout, password reset and old/new password behavior.
+The test exercises registration, encrypted delivery queue insertion, privacy-preserving verification resend, pending-account login rejection, email activation, refresh rotation with an idempotent concurrent retry, replay isolation between device families, logout, password reset and old/new password behavior.
