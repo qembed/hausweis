@@ -1,4 +1,4 @@
-use std::{env, sync::{Arc, OnceLock}, time::{SystemTime, UNIX_EPOCH}};
+use std::{env, net::IpAddr, sync::{Arc, OnceLock}, time::{SystemTime, UNIX_EPOCH}};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use ring::{aead::{self, Aad, LessSafeKey, Nonce, UnboundKey}, hmac};
 use base64::{engine::general_purpose::{URL_SAFE_NO_PAD, STANDARD}, Engine as _};
@@ -59,6 +59,30 @@ fn email_rate_limit_fingerprint(email: &str) -> Result<Vec<u8>, ConnectError> {
 
 fn ip_rate_limit_fingerprint(ip: &str) -> Result<Vec<u8>, ConnectError> {
     rate_limit_fingerprint(b"hausweis-identity-ip-rate-limit-v1", ip)
+}
+
+fn pair_rate_limit_fingerprint(email: &str, ip: &str) -> Result<Vec<u8>, ConnectError> {
+    rate_limit_fingerprint(
+        b"hausweis-identity-email-ip-rate-limit-v1",
+        &format!("{email}\\0{ip}"),
+    )
+}
+
+fn canonical_client_ip(raw: &str) -> Option<String> {
+    let address: IpAddr = raw.trim().parse().ok()?;
+    Some(match address {
+        IpAddr::V4(ip) => ip.to_string(),
+        IpAddr::V6(ip) => {
+            let octets = ip.octets();
+            format!(
+                "{:x}:{:x}:{:x}:{:x}::/64",
+                u16::from_be_bytes([octets[0], octets[1]]),
+                u16::from_be_bytes([octets[2], octets[3]]),
+                u16::from_be_bytes([octets[4], octets[5]]),
+                u16::from_be_bytes([octets[6], octets[7]]),
+            )
+        }
+    })
 }
 
 fn validate_email(email: &str) -> bool {
@@ -283,11 +307,12 @@ impl IdentityServiceImpl {
         if email.len() > 254 { return Err(ConnectError::unauthenticated("invalid email or password")); }
         let email_fingerprint = email_rate_limit_fingerprint(&email)?;
         let ip_fingerprint = ip_rate_limit_fingerprint(&client_ip)?;
-        let locked: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM identity_auth_attempts WHERE email_fingerprint=$1 AND ip_fingerprint=$2 AND locked_until>now())"
-        ).bind(&email_fingerprint).bind(&ip_fingerprint).fetch_one(&self.pool).await
+        let pair_fingerprint = pair_rate_limit_fingerprint(&email, &client_ip)?;
+        let throttled: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM identity_auth_attempts WHERE scope=1 AND fingerprint=$1 AND next_allowed_at>now()) OR EXISTS(SELECT 1 FROM identity_auth_attempts WHERE scope=2 AND fingerprint=$2 AND locked_until>now()) OR EXISTS(SELECT 1 FROM identity_auth_attempts WHERE scope=3 AND fingerprint=$3 AND locked_until>now())"
+        ).bind(&email_fingerprint).bind(&ip_fingerprint).bind(&pair_fingerprint).fetch_one(&self.pool).await
             .map_err(|e| internal_db_error(e, "login throttle lookup"))?;
-        if locked {
+        if throttled {
             return Err(ConnectError::unauthenticated("invalid email or password"));
         }
         let row = sqlx::query("SELECT id, password_hash, status FROM accounts WHERE email_normalized=$1")
@@ -305,15 +330,21 @@ impl IdentityServiceImpl {
         // completed password verification can advance the per-email/IP backoff.
         let password_valid = verify_password(password, password_hash, self.argon2_slots.clone()).await?;
         if !password_valid || status != 2 {
-            sqlx::query(
-                "INSERT INTO identity_auth_attempts (email_fingerprint,ip_fingerprint,failed_attempts,window_started_at,locked_until) VALUES ($1,$2,1,now(),NULL) ON CONFLICT (email_fingerprint,ip_fingerprint) DO UPDATE SET failed_attempts=CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN 1 ELSE identity_auth_attempts.failed_attempts+1 END, window_started_at=CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN now() ELSE identity_auth_attempts.window_started_at END, locked_until=CASE WHEN (CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN 1 ELSE identity_auth_attempts.failed_attempts+1 END) <= 5 THEN NULL ELSE now()+make_interval(secs => LEAST(60, power(2, LEAST(6, (CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN 1 ELSE identity_auth_attempts.failed_attempts+1 END)-5))::integer)) END"
-            ).bind(&email_fingerprint).bind(&ip_fingerprint).execute(&self.pool).await
-                .map_err(|e| internal_db_error(e, "login failed-attempt backoff"))?;
+            for (scope, fingerprint) in [
+                (1_i16, &email_fingerprint),
+                (2_i16, &ip_fingerprint),
+                (3_i16, &pair_fingerprint),
+            ] {
+                sqlx::query(
+                    "INSERT INTO identity_auth_attempts (scope,fingerprint,failed_attempts,window_started_at) VALUES ($1,$2,1,now()) ON CONFLICT (scope,fingerprint) DO UPDATE SET failed_attempts=CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN 1 ELSE identity_auth_attempts.failed_attempts+1 END, window_started_at=CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN now() ELSE identity_auth_attempts.window_started_at END, locked_until=CASE WHEN $1=2 AND (CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN 1 ELSE identity_auth_attempts.failed_attempts+1 END)>30 THEN now()+make_interval(secs=>LEAST(60,power(2,LEAST(6,(CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN 1 ELSE identity_auth_attempts.failed_attempts+1 END)-30))::integer)) WHEN $1=3 AND (CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN 1 ELSE identity_auth_attempts.failed_attempts+1 END)>5 THEN now()+make_interval(secs=>LEAST(60,power(2,LEAST(6,(CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN 1 ELSE identity_auth_attempts.failed_attempts+1 END)-5))::integer)) ELSE NULL END, next_allowed_at=CASE WHEN $1=1 AND (CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN 1 ELSE identity_auth_attempts.failed_attempts+1 END)>5 THEN now()+make_interval(secs=>LEAST(5,power(2,LEAST(3,(CASE WHEN identity_auth_attempts.window_started_at <= now()-interval '15 minutes' THEN 1 ELSE identity_auth_attempts.failed_attempts+1 END)-5))::integer)) ELSE NULL END"
+                ).bind(scope).bind(fingerprint).execute(&self.pool).await
+                    .map_err(|e| internal_db_error(e, "login failed-attempt backoff"))?;
+            }
             return Err(ConnectError::unauthenticated("invalid email or password"));
         }
         let user_id = user_id.expect("active account lookup returns a user id");
-        sqlx::query("DELETE FROM identity_auth_attempts WHERE email_fingerprint=$1 AND ip_fingerprint=$2")
-            .bind(&email_fingerprint).bind(&ip_fingerprint).execute(&self.pool).await
+        sqlx::query("DELETE FROM identity_auth_attempts WHERE (scope=1 AND fingerprint=$1) OR (scope=3 AND fingerprint=$2)")
+            .bind(&email_fingerprint).bind(&pair_fingerprint).execute(&self.pool).await
             .map_err(|e| internal_db_error(e, "login throttle reset"))?;
         let session_id = Uuid::new_v4();
         let refresh_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
@@ -571,13 +602,14 @@ impl IdentityService for IdentityServiceImpl {
         self.register(request.email.to_string(), request.display_name.to_string()).await
     }
     async fn login(&self, ctx: RequestContext, request: ServiceRequest<'_, LoginRequest>) -> ServiceResult<LoginResponse> {
-        // NGINX overwrites X-Forwarded-For with the socket peer address.
-        // Direct service exposure is not supported in production.
-        let client_ip = ctx.header("x-forwarded-for")
+        // The gateway overwrites this header after applying its explicit trusted-proxy
+        // allowlist. Reject missing or malformed values rather than sharing an "unknown" bucket.
+        let raw_ip = ctx.header("x-forwarded-for")
             .and_then(|value| value.to_str().ok())
-            .filter(|value| !value.is_empty() && value.len() <= 64)
-            .unwrap_or("unknown")
-            .to_owned();
+            .filter(|value| !value.contains(',') && value.len() <= 64)
+            .ok_or_else(|| ConnectError::unavailable("client IP could not be established"))?;
+        let client_ip = canonical_client_ip(raw_ip)
+            .ok_or_else(|| ConnectError::unavailable("client IP could not be established"))?;
         self.login(request.email.to_string(), request.password.to_string(), client_ip).await
     }
     async fn refresh_session(&self, _ctx: RequestContext, request: ServiceRequest<'_, RefreshSessionRequest>) -> ServiceResult<RefreshSessionResponse> {
@@ -616,6 +648,14 @@ mod tests {
         assert!(validate_email("person@example.com"));
         assert!(!validate_email("not-an-email"));
         assert!(!validate_email("@example.com"));
+    }
+    #[test]
+    fn client_ip_is_canonicalized_and_ipv6_is_bucketed_by_64() {
+        assert_eq!(canonical_client_ip("198.51.100.10").as_deref(), Some("198.51.100.10"));
+        assert_eq!(canonical_client_ip("2001:db8:abcd:12::1").as_deref(), Some("2001:db8:abcd:12::/64"));
+        assert_eq!(canonical_client_ip("2001:db8:abcd:12:ffff::1").as_deref(), Some("2001:db8:abcd:12::/64"));
+        assert!(canonical_client_ip("198.51.100.10, 203.0.113.1").is_none());
+        assert!(canonical_client_ip("not-an-ip").is_none());
     }
     #[test]
     fn password_policy_rejects_short_values() {
