@@ -333,13 +333,17 @@ impl IdentityServiceImpl {
         if revoked {
             // A concurrent retry of the same refresh token is idempotent for a
             // short grace period: return the already-created successor token.
-            if let (Some(new_id), Some(rotated_at), Some(envelope)) = (replaced_by, replaced_at, replacement_envelope) {
-                if now_unix() as i64 <= rotated_at + 15 && !family_revoked && family_expires_at > now_unix() as i64 && status == 2 {
-                    let successor_exists: bool = sqlx::query_scalar(
-                        "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=$1 AND family_id=$2 AND revoked_at IS NULL AND expires_at>now())"
-                    ).bind(new_id).bind(family_id).fetch_one(&mut *tx).await
-                        .map_err(|e| internal_db_error(e, "refresh successor lookup"))?;
-                    if successor_exists {
+            if let (Some(new_id), Some(rotated_at), Some(envelope)) = (replaced_by, replaced_at, replacement_envelope)
+                && now_unix() as i64 <= rotated_at + 15
+                && !family_revoked
+                && family_expires_at > now_unix() as i64
+                && status == 2
+            {
+                let successor_exists: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=$1 AND family_id=$2 AND revoked_at IS NULL AND expires_at>now())"
+                ).bind(new_id).bind(family_id).fetch_one(&mut *tx).await
+                    .map_err(|e| internal_db_error(e, "refresh successor lookup"))?;
+                if successor_exists {
                         let same_refresh_token = decrypt_replacement_refresh_token(&envelope)?;
                         let (new_access_token, access_token_expires_at) = access_token(&user_id.to_string(), &new_id.to_string())?;
                         tx.commit().await.map_err(|e| internal_db_error(e, "refresh retry commit"))?;
@@ -349,7 +353,6 @@ impl IdentityServiceImpl {
                             access_token_expires_at: Some(access_token_expires_at).into(),
                             ..Default::default()
                         });
-                    }
                 }
             }
             // A genuine replay revokes only the affected device/session family.
