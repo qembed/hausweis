@@ -44,20 +44,20 @@ seed_test_token() {
 }
 
 echo "1/9 Register account and safely replace unverified credentials"
-rpc Register RegisterRequest RegisterResponse "email: "${EMAIL}" password: "${PASSWORD}" display_name: "CI Smoke attacker"" 200 >/tmp/register.txt
+rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\" display_name: \"CI Smoke attacker\"" 200 >/tmp/register.txt
 grep -q 'ACCOUNT_STATUS_PENDING_VERIFICATION' /tmp/register.txt
 USER_ID="$(sed -n 's/^user_id: "\(.*\)"$/\1/p' /tmp/register.txt)"
 [[ -n "$USER_ID" ]]
 OLD_VERIFY_TOKEN="ci-old-verification-token-${GITHUB_RUN_ID:-local}"
 seed_test_token email_verification_tokens "$OLD_VERIFY_TOKEN" "$USER_ID" 86400
-rpc Register RegisterRequest RegisterResponse "email: "${EMAIL}" password: "${NEW_PASSWORD}" display_name: "CI Smoke owner"" 200 >/tmp/register-retry.txt
+rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\" display_name: \"CI Smoke owner\"" 200 >/tmp/register-retry.txt
 grep -q "$USER_ID" /tmp/register-retry.txt
-rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: "$OLD_VERIFY_TOKEN"" 412 >/dev/null
+rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"$OLD_VERIFY_TOKEN\"" 412 >/dev/null
 DELIVERY_BYTES="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT octet_length(encrypted_payload) FROM identity_notification_deliveries WHERE delivery_type = '\''email_verification'\'' ORDER BY created_at DESC LIMIT 1"')"
 [[ "$DELIVERY_BYTES" -ge 28 ]]
 
 echo "2/9 Reject login until the replacement email verification is completed"
-rpc Login LoginRequest LoginResponse "email: "${EMAIL}" password: "${NEW_PASSWORD}"" 401 >/dev/null
+rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 401 >/dev/null
 
 echo "3/9 Resend verification without disclosing account existence"
 rpc ResendVerification ResendVerificationRequest ResendVerificationResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
@@ -72,11 +72,11 @@ rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"${VERIFY_TOKEN}
 
 echo "5/9 Per-email/IP backoff cannot lock out the account from another IP"
 for attempt in $(seq 1 6); do
-  rpc Login LoginRequest LoginResponse "email: "${EMAIL}" password: "${PASSWORD}"" 401 >/dev/null
+  rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 401 >/dev/null
 done
-rpc Login LoginRequest LoginResponse "email: "${EMAIL}" password: "${NEW_PASSWORD}"" 401 >/dev/null
+rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 401 >/dev/null
 CLIENT_IP="198.51.100.11"
-rpc Login LoginRequest LoginResponse "email: "${EMAIL}" password: "${NEW_PASSWORD}"" 200 >/tmp/login.txt
+rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 200 >/tmp/login.txt
 REFRESH_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/login.txt)"
 [[ -n "$REFRESH_TOKEN" ]]
 rpc RefreshSession RefreshSessionRequest RefreshSessionResponse "refresh_token: \"${REFRESH_TOKEN}\"" 200 >/tmp/refresh.txt
@@ -87,7 +87,7 @@ RETRY_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/refresh-retry.tx
 [[ "$RETRY_TOKEN" == "$ROTATED_TOKEN" ]]
 
 echo "7/9 Replay revokes only the affected device family"
-rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 200 >/tmp/login2.txt
+rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 200 >/tmp/login2.txt
 OTHER_DEVICE_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/login2.txt)"
 [[ -n "$OTHER_DEVICE_TOKEN" ]]
 sleep 16
@@ -105,8 +105,9 @@ RESET_TOKEN="ci-password-reset-token-${GITHUB_RUN_ID:-local}"
 seed_test_token password_reset_tokens "$RESET_TOKEN" "$USER_ID" 1800
 rpc ResetPassword ResetPasswordRequest ResetPasswordResponse "token: \"${RESET_TOKEN}\" new_password: \"${NEW_PASSWORD}\"" 200 | grep -q 'reset: true'
 
-echo "9/9 Verify old password rejected and new password accepted"
+echo "10/10 Verify replaced and reset passwords"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 401 >/dev/null
+rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 401 >/dev/null
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 200 >/dev/null
 
 echo "Identity lifecycle smoke test passed."
