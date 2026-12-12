@@ -188,6 +188,8 @@ impl IdentityServiceImpl {
     pub fn new(pool: PgPool) -> Self {
         let limit = env::var("ARGON2_MAX_CONCURRENCY").ok().and_then(|v| v.parse::<usize>().ok())
             .filter(|v| (1..=64).contains(v)).unwrap_or(4);
+        // Precompute the timing-equalization hash at startup, not on the first login request.
+        let _ = dummy_password_hash();
         Self { pool, argon2_slots: Arc::new(tokio::sync::Semaphore::new(limit)) }
     }
 
