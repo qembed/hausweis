@@ -1,4 +1,4 @@
-use std::{error::Error, net::SocketAddr, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
+use std::{collections::HashSet, error::Error, net::SocketAddr, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
 
 use axum::{Json, Router as AxumRouter, body::Body, extract::State, http::{Request, StatusCode}, middleware::{from_fn_with_state, Next}, response::{IntoResponse, Response as HttpResponse}, routing::get};
 use hausweis_auth_context::{JwtVerifier};
@@ -78,21 +78,29 @@ impl RuntimeServiceTrait for RuntimeServiceImpl {
 }
 
 
+#[derive(Clone)]
+struct AuthState { verifier: JwtVerifier, public_paths: Arc<HashSet<String>> }
+
 async fn authenticate(
-    State(verifier): State<JwtVerifier>,
+    State(state): State<AuthState>,
     mut request: Request<Body>,
     next: Next,
 ) -> HttpResponse {
     let path = request.uri().path();
-    if path == "/healthz" || path == "/readyz" { return next.run(request).await; }
+    if path == "/healthz" || path == "/readyz" || state.public_paths.contains(path) { return next.run(request).await; }
     let token = request.headers().get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
-    let Some(token) = token else { return (StatusCode::UNAUTHORIZED, "missing bearer token").into_response(); };
+    let Some(token) = token else { return connect_unauthenticated("missing bearer token"); };
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-    match verifier.verify(token, now) {
+    match state.verifier.verify(token, now) {
         Ok(actor) => { request.extensions_mut().insert(actor); next.run(request).await }
-        Err(error) => { tracing::warn!(%error, "JWT rejected"); (StatusCode::UNAUTHORIZED, "invalid bearer token").into_response() }
+        Err(error) => { tracing::warn!(%error, "JWT rejected"); connect_unauthenticated("invalid bearer token") }
     }
+}
+
+fn connect_unauthenticated(message: &str) -> HttpResponse {
+    let body = serde_json::json!({"code":"unauthenticated","message":message});
+    (StatusCode::UNAUTHORIZED, [(axum::http::header::CONTENT_TYPE, "application/json"), (axum::http::HeaderName::from_static("connect-protocol-version"), "1")], axum::Json(body)).into_response()
 }
 
 /// One HTTP listener serves health/readiness and ConnectRPC endpoints.
@@ -115,11 +123,16 @@ pub async fn run_with_routes(
 
 /// Runs the standard runtime endpoints plus caller-provided Connect services.
 pub async fn run_with_routes_and_connect(
-    service_name: &'static str,
-    pool: PgPool,
-    http_addr: &str,
-    extra_routes: AxumRouter,
-    connect_services: ConnectRouter,
+    service_name: &'static str, pool: PgPool, http_addr: &str,
+    extra_routes: AxumRouter, connect_services: ConnectRouter,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    run_with_routes_and_connect_public_methods(service_name, pool, http_addr, extra_routes, connect_services, &[]).await
+}
+
+/// Authentication is enabled by default; only exact service-declared paths are public.
+pub async fn run_with_routes_and_connect_public_methods(
+    service_name: &'static str, pool: PgPool, http_addr: &str,
+    extra_routes: AxumRouter, connect_services: ConnectRouter, public_paths: &[&str],
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     let address: SocketAddr = http_addr.parse()?;
     let listener = TcpListener::bind(address).await?;
@@ -133,11 +146,11 @@ pub async fn run_with_routes_and_connect(
         .merge(extra_routes)
         .with_state(HttpState { pool })
         .fallback_service(connect_router.into_axum_service());
-    let app = if std::env::var("AUTH_REQUIRED").as_deref() == Ok("true") {
-        let jwks = std::env::var("AUTH_JWKS_JSON")?;
-        let verifier = JwtVerifier::from_jwks_json(&jwks, std::env::var("AUTH_ISSUER")?, std::env::var("AUTH_AUDIENCE")?)?;
-        app.layer(from_fn_with_state(verifier, authenticate))
-    } else { app };
+    // AUTH_REQUIRED is intentionally ignored: authentication is fail-closed.
+    let jwks = std::env::var("AUTH_JWKS_JSON")?;
+    let verifier = JwtVerifier::from_jwks_json(&jwks, std::env::var("AUTH_ISSUER")?, std::env::var("AUTH_AUDIENCE")?)?;
+    let public_paths = public_paths.iter().map(|path| (*path).to_owned()).collect();
+    let app = app.layer(from_fn_with_state(AuthState { verifier, public_paths: Arc::new(public_paths) }, authenticate));
 
     tracing::info!(service_name, %address, "starting ConnectRPC domain service");
     axum::serve(listener, app).await?;
