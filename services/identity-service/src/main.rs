@@ -54,7 +54,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             }
             // Verification tokens expire after 24 hours; retain pending accounts
             // for a further 24-hour recovery window, then cascade-delete them.
-            if let Err(error) = sqlx::query("DELETE FROM accounts WHERE status=1 AND created_at < now() - interval '48 hours'")
+            if let Err(error) = sqlx::query("DELETE FROM accounts WHERE status=1 AND updated_at < now() - interval '48 hours'")
                 .execute(&cleanup_pool).await
             {
                 tracing::error!(%error, "expired pending Identity account cleanup failed");
