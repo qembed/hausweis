@@ -153,6 +153,27 @@ fn outbox_payload(user_id: &str) -> Vec<u8> {
     IdentityOutboxPayload { user_id: user_id.to_owned(), ..Default::default() }.encode_to_vec()
 }
 
+fn decrypt_replacement_refresh_token(envelope: &[u8]) -> Result<String, ConnectError> {
+    if envelope.len() < 28 {
+        return Err(ConnectError::internal("stored refresh-token envelope is invalid"));
+    }
+    let path = env::var("IDENTITY_DELIVERY_ENCRYPTION_KEY_PATH")
+        .map_err(|_| ConnectError::unavailable("refresh-token encryption key is not configured"))?;
+    let encoded = std::fs::read_to_string(path)
+        .map_err(|_| ConnectError::unavailable("refresh-token encryption key is unavailable"))?;
+    let key_bytes = STANDARD.decode(encoded.trim())
+        .map_err(|_| ConnectError::internal("refresh-token encryption key is invalid"))?;
+    let key = LessSafeKey::new(UnboundKey::new(&aead::AES_256_GCM, &key_bytes)
+        .map_err(|_| ConnectError::internal("refresh-token encryption key must be 32 bytes"))?);
+    let nonce = Nonce::try_assume_unique_for_key(&envelope[..12])
+        .map_err(|_| ConnectError::internal("stored refresh-token nonce is invalid"))?;
+    let mut ciphertext = envelope[12..].to_vec();
+    let plaintext = key.open_in_place(nonce, Aad::empty(), &mut ciphertext)
+        .map_err(|_| ConnectError::internal("stored refresh-token envelope cannot be decrypted"))?;
+    String::from_utf8(plaintext.to_vec())
+        .map_err(|_| ConnectError::internal("stored refresh-token plaintext is invalid"))
+}
+
 fn encrypt_notification_secret(token: &str) -> Result<Vec<u8>, ConnectError> {
     let path = env::var("IDENTITY_DELIVERY_ENCRYPTION_KEY_PATH").map_err(|_| ConnectError::unavailable("notification delivery encryption key is not configured"))?;
     let encoded = std::fs::read_to_string(path).map_err(|_| ConnectError::unavailable("notification delivery encryption key is unavailable"))?;
@@ -272,10 +293,16 @@ impl IdentityServiceImpl {
             .map_err(|e| internal_db_error(e, "login rate limit reset"))?;
         let session_id = Uuid::new_v4();
         let refresh_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
+        let family_expires_at = now_unix() + REFRESH_TOKEN_TTL_DAYS as u64 * 86_400;
         let (access_token, access_token_expires_at) = access_token(&user_id.to_string(), &session_id.to_string())?;
-        sqlx::query("INSERT INTO sessions (id,user_id,refresh_token_hash,expires_at) VALUES ($1,$2,$3,now() + make_interval(days => $4::int))")
-            .bind(session_id).bind(user_id).bind(token_hash(&refresh_token)).bind(REFRESH_TOKEN_TTL_DAYS)
-            .execute(&self.pool).await.map_err(|e| internal_db_error(e, "login create session"))?;
+        let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "login session begin"))?;
+        sqlx::query("INSERT INTO session_families (id,user_id,expires_at) VALUES ($1,$2,to_timestamp($3))")
+            .bind(session_id).bind(user_id).bind(family_expires_at as i64)
+            .execute(&mut *tx).await.map_err(|e| internal_db_error(e, "login create session family"))?;
+        sqlx::query("INSERT INTO sessions (id,user_id,family_id,refresh_token_hash,expires_at) VALUES ($1,$2,$1,$3,to_timestamp($4))")
+            .bind(session_id).bind(user_id).bind(token_hash(&refresh_token)).bind(family_expires_at as i64)
+            .execute(&mut *tx).await.map_err(|e| internal_db_error(e, "login create session"))?;
+        tx.commit().await.map_err(|e| internal_db_error(e, "login session commit"))?;
         Response::ok(LoginResponse {
             user_id: user_id.to_string(), access_token, refresh_token,
             access_token_expires_at: Some(access_token_expires_at).into(), ..Default::default()
@@ -283,53 +310,102 @@ impl IdentityServiceImpl {
     }
 
     async fn refresh(&self, refresh_token: String) -> ServiceResult<RefreshSessionResponse> {
-        if refresh_token.is_empty() || refresh_token.len() > 256 { return Err(ConnectError::unauthenticated("invalid refresh token")); }
+        if refresh_token.is_empty() || refresh_token.len() > 256 {
+            return Err(ConnectError::unauthenticated("invalid refresh token"));
+        }
         let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "refresh begin"))?;
         let row = sqlx::query(
-            "SELECT s.id AS session_id,s.user_id,extract(epoch from s.expires_at)::bigint AS expires_at,(s.revoked_at IS NOT NULL) AS revoked,s.replaced_by_session_id,a.status FROM sessions s JOIN accounts a ON a.id=s.user_id WHERE s.refresh_token_hash=$1 FOR UPDATE OF s"
+            "SELECT s.id AS session_id,s.user_id,s.family_id,extract(epoch from f.expires_at)::bigint AS family_expires_at,(s.revoked_at IS NOT NULL) AS revoked,s.replaced_by_session_id,extract(epoch from s.replaced_at)::bigint AS replaced_at,s.replacement_refresh_token_encrypted,f.revoked_at IS NOT NULL AS family_revoked,a.status FROM sessions s JOIN session_families f ON f.id=s.family_id JOIN accounts a ON a.id=s.user_id WHERE s.refresh_token_hash=$1 FOR UPDATE OF s,f"
         ).bind(token_hash(&refresh_token)).fetch_optional(&mut *tx).await
             .map_err(|e| internal_db_error(e, "refresh lookup"))?;
         let Some(row) = row else { return Err(ConnectError::unauthenticated("invalid refresh token")); };
         let old_id: Uuid = row.try_get("session_id").map_err(|e| internal_db_error(e, "refresh session id"))?;
         let user_id: Uuid = row.try_get("user_id").map_err(|e| internal_db_error(e, "refresh user id"))?;
-        let expires_at: i64 = row.try_get("expires_at").map_err(|e| internal_db_error(e, "refresh expiry"))?;
+        let family_id: Uuid = row.try_get("family_id").map_err(|e| internal_db_error(e, "refresh family id"))?;
+        let family_expires_at: i64 = row.try_get("family_expires_at").map_err(|e| internal_db_error(e, "refresh family expiry"))?;
         let revoked: bool = row.try_get("revoked").map_err(|e| internal_db_error(e, "refresh revoked"))?;
         let replaced_by: Option<Uuid> = row.try_get("replaced_by_session_id").map_err(|e| internal_db_error(e, "refresh replacement"))?;
+        let replaced_at: Option<i64> = row.try_get("replaced_at").map_err(|e| internal_db_error(e, "refresh replacement time"))?;
+        let replacement_envelope: Option<Vec<u8>> = row.try_get("replacement_refresh_token_encrypted").map_err(|e| internal_db_error(e, "refresh replacement envelope"))?;
+        let family_revoked: bool = row.try_get("family_revoked").map_err(|e| internal_db_error(e, "refresh family revoked"))?;
         let status: i16 = row.try_get("status").map_err(|e| internal_db_error(e, "refresh account status"))?;
+
         if revoked {
-            if replaced_by.is_some() {
-                sqlx::query("UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1").bind(user_id).execute(&mut *tx).await
-                    .map_err(|e| internal_db_error(e, "refresh replay revocation"))?;
-                tx.commit().await.map_err(|e| internal_db_error(e, "refresh replay commit"))?;
+            // A concurrent retry of the same refresh token is idempotent for a
+            // short grace period: return the already-created successor token.
+            if let (Some(new_id), Some(rotated_at), Some(envelope)) = (replaced_by, replaced_at, replacement_envelope) {
+                if now_unix() as i64 <= rotated_at + 15 && !family_revoked && family_expires_at > now_unix() as i64 && status == 2 {
+                    let successor_exists: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=$1 AND family_id=$2 AND revoked_at IS NULL AND expires_at>now())"
+                    ).bind(new_id).bind(family_id).fetch_one(&mut *tx).await
+                        .map_err(|e| internal_db_error(e, "refresh successor lookup"))?;
+                    if successor_exists {
+                        let same_refresh_token = decrypt_replacement_refresh_token(&envelope)?;
+                        let (new_access_token, access_token_expires_at) = access_token(&user_id.to_string(), &new_id.to_string())?;
+                        tx.commit().await.map_err(|e| internal_db_error(e, "refresh retry commit"))?;
+                        return Response::ok(RefreshSessionResponse {
+                            access_token: new_access_token,
+                            refresh_token: same_refresh_token,
+                            access_token_expires_at: Some(access_token_expires_at).into(),
+                            ..Default::default()
+                        });
+                    }
+                }
             }
+            // A genuine replay revokes only the affected device/session family.
+            sqlx::query("UPDATE session_families SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1")
+                .bind(family_id).execute(&mut *tx).await
+                .map_err(|e| internal_db_error(e, "refresh family replay revocation"))?;
+            sqlx::query("UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()),replacement_refresh_token_encrypted=NULL WHERE family_id=$1")
+                .bind(family_id).execute(&mut *tx).await
+                .map_err(|e| internal_db_error(e, "refresh family session revocation"))?;
+            tx.commit().await.map_err(|e| internal_db_error(e, "refresh replay commit"))?;
             return Err(ConnectError::unauthenticated("invalid refresh token"));
         }
-        if expires_at <= now_unix() as i64 || status != 2 {
-            sqlx::query("UPDATE sessions SET revoked_at=now() WHERE id=$1").bind(old_id).execute(&mut *tx).await
-                .map_err(|e| internal_db_error(e, "refresh expired session"))?;
-            tx.commit().await.map_err(|e| internal_db_error(e, "refresh expired commit"))?;
+        if family_revoked || family_expires_at <= now_unix() as i64 || status != 2 {
+            sqlx::query("UPDATE session_families SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1")
+                .bind(family_id).execute(&mut *tx).await
+                .map_err(|e| internal_db_error(e, "refresh inactive family"))?;
+            tx.commit().await.map_err(|e| internal_db_error(e, "refresh inactive family commit"))?;
             return Err(ConnectError::unauthenticated("invalid refresh token"));
         }
+
         let new_id = Uuid::new_v4();
         let new_refresh = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
-        sqlx::query("INSERT INTO sessions (id,user_id,refresh_token_hash,expires_at) VALUES ($1,$2,$3,now() + make_interval(days => $4::int))")
-            .bind(new_id).bind(user_id).bind(token_hash(&new_refresh)).bind(REFRESH_TOKEN_TTL_DAYS)
+        let encrypted_successor = encrypt_notification_secret(&new_refresh)?;
+        sqlx::query("INSERT INTO sessions (id,user_id,family_id,refresh_token_hash,expires_at) VALUES ($1,$2,$3,$4,to_timestamp($5))")
+            .bind(new_id).bind(user_id).bind(family_id).bind(token_hash(&new_refresh)).bind(family_expires_at)
             .execute(&mut *tx).await.map_err(|e| internal_db_error(e, "refresh create session"))?;
-        sqlx::query("UPDATE sessions SET revoked_at=now(),replaced_by_session_id=$2 WHERE id=$1")
-            .bind(old_id).bind(new_id).execute(&mut *tx).await.map_err(|e| internal_db_error(e, "refresh rotate old session"))?;
-        let (access_token, access_token_expires_at) = access_token(&user_id.to_string(), &new_id.to_string())?;
+        sqlx::query("UPDATE sessions SET revoked_at=now(),replaced_by_session_id=$2,replaced_at=now(),replacement_refresh_token_encrypted=$3 WHERE id=$1")
+            .bind(old_id).bind(new_id).bind(encrypted_successor).execute(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "refresh rotate old session"))?;
+        let (new_access_token, access_token_expires_at) = access_token(&user_id.to_string(), &new_id.to_string())?;
         tx.commit().await.map_err(|e| internal_db_error(e, "refresh commit"))?;
         Response::ok(RefreshSessionResponse {
-            access_token, refresh_token: new_refresh,
-            access_token_expires_at: Some(access_token_expires_at).into(), ..Default::default()
+            access_token: new_access_token,
+            refresh_token: new_refresh,
+            access_token_expires_at: Some(access_token_expires_at).into(),
+            ..Default::default()
         })
     }
 
     async fn logout(&self, refresh_token: String) -> ServiceResult<LogoutResponse> {
-        if refresh_token.is_empty() || refresh_token.len() > 256 { return Response::ok(LogoutResponse { revoked: false, ..Default::default() }); }
-        let result = sqlx::query("UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE refresh_token_hash=$1 AND revoked_at IS NULL")
-            .bind(token_hash(&refresh_token)).execute(&self.pool).await
-            .map_err(|e| internal_db_error(e, "logout"))?;
+        if refresh_token.is_empty() || refresh_token.len() > 256 {
+            return Response::ok(LogoutResponse { revoked: false, ..Default::default() });
+        }
+        let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "logout begin"))?;
+        let family_id: Option<Uuid> = sqlx::query_scalar("SELECT family_id FROM sessions WHERE refresh_token_hash=$1")
+            .bind(token_hash(&refresh_token)).fetch_optional(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "logout lookup"))?;
+        let Some(family_id) = family_id else {
+            tx.commit().await.map_err(|e| internal_db_error(e, "logout empty commit"))?;
+            return Response::ok(LogoutResponse { revoked: false, ..Default::default() });
+        };
+        let result = sqlx::query("UPDATE session_families SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1 AND revoked_at IS NULL")
+            .bind(family_id).execute(&mut *tx).await.map_err(|e| internal_db_error(e, "logout revoke family"))?;
+        sqlx::query("UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()),replacement_refresh_token_encrypted=NULL WHERE family_id=$1")
+            .bind(family_id).execute(&mut *tx).await.map_err(|e| internal_db_error(e, "logout revoke sessions"))?;
+        tx.commit().await.map_err(|e| internal_db_error(e, "logout commit"))?;
         Response::ok(LogoutResponse { revoked: result.rows_affected() > 0, ..Default::default() })
     }
 
@@ -396,7 +472,9 @@ impl IdentityServiceImpl {
             .map_err(|e| internal_db_error(e, "reset consume"))?;
         sqlx::query("UPDATE accounts SET password_hash=$2,updated_at=now() WHERE id=$1").bind(user_id).bind(new_hash).execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "reset account password"))?;
-        sqlx::query("UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1").bind(user_id).execute(&mut *tx).await
+        sqlx::query("UPDATE session_families SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1").bind(user_id).execute(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "reset revoke session families"))?;
+        sqlx::query("UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()),replacement_refresh_token_encrypted=NULL WHERE user_id=$1").bind(user_id).execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "reset revoke sessions"))?;
         tx.commit().await.map_err(|e| internal_db_error(e, "reset password commit"))?;
         Response::ok(ResetPasswordResponse { reset: true, ..Default::default() })
