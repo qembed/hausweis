@@ -61,7 +61,7 @@ echo "2/9 Reject login until the replacement email verification is completed"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 401 >/dev/null
 
 echo "3/9 Resend verification refreshes pending-account lifetime without disclosing account existence"
-compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -c "UPDATE accounts SET updated_at=now()-interval \'47 hours\' WHERE id=\'${USER_ID}\'"'
+compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -c "UPDATE accounts SET updated_at=now()-interval '\''47 hours'\'' WHERE id='\''${USER_ID}'\''"'
 rpc ResendVerification ResendVerificationRequest ResendVerificationResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
 rpc ResendVerification ResendVerificationRequest ResendVerificationResponse "email: \"unknown-${EMAIL}\"" 200 | grep -q 'accepted: true'
 DELIVERY_COUNT="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT count(*) FROM identity_notification_deliveries WHERE delivery_type = '\''email_verification'\''"')"
