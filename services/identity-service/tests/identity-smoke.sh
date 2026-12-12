@@ -34,11 +34,11 @@ rpc() {
 
 seed_test_token() {
   local table="$1" token="$2" user_id="$3" ttl="$4"
-  local token_digest
+  local token_digest sql
   token_digest="$(printf '%s' "$token" | sha256sum | awk '{print $1}')"
-  compose exec -T -e "TOKEN_HASH=$token_digest" -e "USER_ID=$user_id" -e "TTL=$ttl" -e "TABLE_NAME=$table" postgres sh -ec '
-    PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -v ON_ERROR_STOP=1 \
-      -c "INSERT INTO ${TABLE_NAME} (id,user_id,token_hash,expires_at) VALUES (md5(random()::text)::uuid, ${USER_ID}::uuid, decode(${TOKEN_HASH}, '''hex'''), now() + make_interval(secs => ${TTL}::int))"
+  sql="INSERT INTO ${table} (id,user_id,token_hash,expires_at) VALUES (md5(random()::text)::uuid, '${user_id}'::uuid, decode('${token_digest}', 'hex'), now() + make_interval(secs => ${ttl}::int))"
+  compose exec -T -e "SQL=$sql" postgres sh -ec '
+    PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -v ON_ERROR_STOP=1 -c "$SQL"
   '
 }
 
