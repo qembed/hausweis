@@ -33,6 +33,7 @@ jobs:
               - 'services/identity-service/**'
               - 'proto/hausweis/identity/**'
               - 'crates/hausweis-service-runtime/**'
+              - 'Cargo.toml'
             passport_service:
               - 'services/house-passport-service/**'
               - 'Cargo.toml'
