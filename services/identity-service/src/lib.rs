@@ -362,7 +362,7 @@ impl IdentityServiceImpl {
         }
         let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "refresh begin"))?;
         let row = sqlx::query(
-            "SELECT s.id AS session_id,s.user_id,s.family_id,extract(epoch from f.expires_at)::bigint AS family_expires_at,(s.revoked_at IS NOT NULL) AS revoked,s.replaced_by_session_id,extract(epoch from s.replaced_at)::bigint AS replaced_at,s.replacement_refresh_token_encrypted,f.revoked_at IS NOT NULL AS family_revoked,a.status FROM sessions s JOIN session_families f ON f.id=s.family_id JOIN accounts a ON a.id=s.user_id WHERE s.refresh_token_hash=$1 FOR UPDATE OF s,f"
+            "SELECT s.id AS session_id,s.user_id,s.family_id,extract(epoch from f.expires_at)::bigint AS family_expires_at,(s.revoked_at IS NOT NULL) AS revoked,s.replaced_by_session_id,(s.replaced_at >= now()-interval '15 seconds') AS within_grace,s.replacement_refresh_token_encrypted,f.revoked_at IS NOT NULL AS family_revoked,a.status FROM sessions s JOIN session_families f ON f.id=s.family_id JOIN accounts a ON a.id=s.user_id WHERE s.refresh_token_hash=$1 FOR UPDATE OF s,f"
         ).bind(token_hash(&refresh_token)).fetch_optional(&mut *tx).await
             .map_err(|e| internal_db_error(e, "refresh lookup"))?;
         let Some(row) = row else { return Err(ConnectError::unauthenticated("invalid refresh token")); };
@@ -372,7 +372,7 @@ impl IdentityServiceImpl {
         let family_expires_at: i64 = row.try_get("family_expires_at").map_err(|e| internal_db_error(e, "refresh family expiry"))?;
         let revoked: bool = row.try_get("revoked").map_err(|e| internal_db_error(e, "refresh revoked"))?;
         let replaced_by: Option<Uuid> = row.try_get("replaced_by_session_id").map_err(|e| internal_db_error(e, "refresh replacement"))?;
-        let replaced_at: Option<i64> = row.try_get("replaced_at").map_err(|e| internal_db_error(e, "refresh replacement time"))?;
+        let within_grace: bool = row.try_get("within_grace").map_err(|e| internal_db_error(e, "refresh grace window"))?;
         let replacement_envelope: Option<Vec<u8>> = row.try_get("replacement_refresh_token_encrypted").map_err(|e| internal_db_error(e, "refresh replacement envelope"))?;
         let family_revoked: bool = row.try_get("family_revoked").map_err(|e| internal_db_error(e, "refresh family revoked"))?;
         let status: i16 = row.try_get("status").map_err(|e| internal_db_error(e, "refresh account status"))?;
@@ -380,8 +380,8 @@ impl IdentityServiceImpl {
         if revoked {
             // A concurrent retry of the same refresh token is idempotent for a
             // short grace period: return the already-created successor token.
-            if let (Some(new_id), Some(rotated_at), Some(envelope)) = (replaced_by, replaced_at, replacement_envelope)
-                && now_unix() as i64 <= rotated_at + 15
+            if let (Some(new_id), Some(envelope)) = (replaced_by, replacement_envelope)
+                && within_grace
                 && !family_revoked
                 && family_expires_at > now_unix() as i64
                 && status == 2
