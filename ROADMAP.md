@@ -5,7 +5,7 @@
 ## Принципы
 - Вертикальные сценарии доводим от интерфейса до PostgreSQL и событий.
 - Protobuf — единый формат; ConnectRPC over HTTP(S) для обычных API, Centrifugo/WebSocket для realtime.
-- SPA — Rust/WASM + Dominator + FRP. До готовности backend-контрактов допускается только mock-only каркас.
+- SPA — Rust/WASM + Dominator + FRP; Rollup + @wasm-tool/rollup-plugin-rust для сборки. До готовности backend-контрактов допускается только mock-only каркас.
 - Temporal OSS отвечает за durable workflows; PostgreSQL — основное транзакционное хранилище.
 
 ## Этапы
