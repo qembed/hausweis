@@ -1,22 +1,41 @@
 # hAusWeis SPA — test shell
 
-Минимальный Rust/WASM + Dominator каркас в mock-only режиме.
+Минимальный Rust/WASM + Dominator каркас в mock-only режиме. Сборка и dev server используют Rollup по образцу [Dominator TodoMVC](https://github.com/Pauan/rust-dominator/tree/master/examples/todomvc).
+
+## Требования
+
+- Rust toolchain из корневого `rust-toolchain.toml`
+- target `wasm32-unknown-unknown`
+- Node.js и npm
 
 ## Запуск
 
-Установить Trunk и wasm target для toolchain из корневого rust-toolchain.toml, затем из каталога apps/hausweis-spa:
+Из каталога `apps/hausweis-spa`:
 
-~~~bash
+```bash
 rustup target add wasm32-unknown-unknown
-cargo install trunk
-trunk serve
-~~~
+npm install
+npm run watch
+```
 
-## Проверки из корня
+Rollup dev server обслуживает приложение и включает livereload.
 
-~~~bash
+## Production build
+
+```bash
+npm install
+npm run build
+```
+
+Готовые статические файлы находятся в `dist/`.
+
+## Проверки Rust
+
+Из корня workspace:
+
+```bash
 cargo test -p hausweis-spa
 cargo check -p hausweis-spa --target wasm32-unknown-unknown
-~~~
+```
 
 Сетевых вызовов, авторизации и сохранения организации пока нет. Routes — pure model; полноценный router и экраны добавляются после стабилизации backend-контракта.
