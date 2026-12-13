@@ -330,7 +330,7 @@ impl IdentityServiceImpl {
                 .fetch_optional(&mut *tx).await
                 .map_err(|e| internal_db_error(e, "sensitive request throttle update"))?;
             if permitted.is_none() {
-                tx.commit().await.map_err(|e| internal_db_error(e, "sensitive request throttled commit"))?;
+                tx.rollback().await.map_err(|e| internal_db_error(e, "sensitive request throttled rollback"))?;
                 return Ok(false);
             }
         }
