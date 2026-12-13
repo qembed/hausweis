@@ -28,6 +28,9 @@ GRANT UPDATE (
     locked_until,
     last_error_code,
     provider_reference,
+    submitted_at,
+    provider_status,
+    provider_status_at,
     delivered_at,
     dead_lettered_at,
     encrypted_payload
