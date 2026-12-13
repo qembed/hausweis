@@ -79,16 +79,23 @@ rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"${VERIFY_TOKEN}
 
 echo "5/11 Register is enumeration-safe and has application-level email/IP limits"
 rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" display_name: \"CI Active Account\"" 200 >/tmp/register-active.txt
+echo "Active-account Register response:"
+cat /tmp/register-active.txt
 grep -q 'accepted: true' /tmp/register-active.txt
 ! grep -Eq 'user_id:|account_status:|created_at:' /tmp/register-active.txt
+echo "Active-account generic response verified."
 LIMIT_EMAIL="register-limit-${GITHUB_RUN_ID:-local}@example.test"
 for attempt in $(seq 1 4); do
+  echo "Registration email throttle attempt ${attempt}"
   rpc Register RegisterRequest RegisterResponse "email: \"${LIMIT_EMAIL}\" display_name: \"CI Rate Limit\"" 200 | grep -q 'accepted: true'
 done
+echo "Registration email throttle requests completed."
 REGISTRATION_DELIVERIES="$(compose exec -T -e "SQL=SELECT count(*) FROM identity_notification_deliveries WHERE delivery_type='email_verification' AND recipient='${LIMIT_EMAIL}'" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
+echo "Registration deliveries for limited email: $REGISTRATION_DELIVERIES"
 [[ "$REGISTRATION_DELIVERIES" == "3" ]]
 CLIENT_IP="198.51.100.13"
 for attempt in $(seq 1 21); do
+  echo "Registration IP throttle attempt ${attempt}"
   rpc Register RegisterRequest RegisterResponse "email: \"register-ip-${attempt}-${GITHUB_RUN_ID:-local}@example.test\" display_name: \"CI IP Limit\"" 200 | grep -q 'accepted: true'
 done
 LAST_IP_EMAIL="register-ip-21-${GITHUB_RUN_ID:-local}@example.test"
