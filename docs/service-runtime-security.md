@@ -1,12 +1,15 @@
 # Service runtime security baseline
 
-Нормативное приложение к ADR-0023. Все новые Rust services обязаны использовать этот baseline до публикации endpoints.
+Нормативный baseline в поддержку [ADR-0024](adr/0024-edge-and-service-runtime-security.md), уточняющего архитектурное решение ADR-0023.
+
+**Правило публикации:** новые RPC можно разрабатывать и тестировать до выполнения baseline, но нельзя экспонировать на public listener. Исключение возможно только через отдельное документированное решение с владельцем, сроком действия и компенсирующими мерами. Фактическое состояние требований отслеживается в [security baseline status matrix](security-baseline-status.md).
 
 ## Listener model
 
 - Public listener: только RPC, явно разрешённые Protobuf policy, плюс минимальные health/readiness endpoints.
 - Internal listener: внутренние RPC; bind только на private interface/network. Не публиковать через ingress, host port или public load balancer.
 - Временное использование одного listener допустимо только при отсутствии internal RPC и при default-deny routing. Разделение должно быть реализовано до появления первого internal-only метода.
+- Сетевая изоляция internal listener — необходимая временная граница, но не замена workload authentication.
 
 ## Request lifecycle
 
@@ -24,13 +27,16 @@
 |---|---|
 | Нет/невалидный токен | UNAUTHENTICATED |
 | Нет права на ресурс/операцию | PERMISSION_DENIED |
-| Ресурс отсутствует | NOT_FOUND |
+| Ресурс отсутствует или его существование нельзя раскрывать | NOT_FOUND |
 | Ошибка входных данных | INVALID_ARGUMENT |
-| Конфликт состояния/дубликат | ALREADY_EXISTS или FAILED_PRECONDITION |
+| Конфликт уникальности/уже существующий ресурс | ALREADY_EXISTS |
+| Нарушен предварительный инвариант/переход состояния | FAILED_PRECONDITION |
 | Превышен лимит | RESOURCE_EXHAUSTED |
 | Deadline истёк | DEADLINE_EXCEEDED |
 | Временная зависимость недоступна | UNAVAILABLE |
 | Неожиданная внутренняя ошибка | INTERNAL с безопасным сообщением |
+
+Для каждого RPC контракт должен однозначно определить, что считается конфликтом уникальности, а что — нарушением предварительного условия. Нельзя выбирать code ситуативно для одного и того же класса ошибок.
 
 ## Required tests
 
@@ -42,4 +48,5 @@
 - Authorization/Cookie/secret поля redacted в логах;
 - ошибки не раскрывают SQL, stack traces или секреты;
 - body/deadline limits применяются и на edge, и в runtime;
-- domain ACL тестируется независимо от факта валидного JWT.
+- domain ACL тестируется независимо от факта валидного JWT;
+- readiness/health не раскрывают connection strings, SQL errors, внутренние адреса или stack traces.
