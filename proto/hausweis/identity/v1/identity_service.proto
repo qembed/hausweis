@@ -6,7 +6,8 @@ import "google/protobuf/timestamp.proto";
 
 // IdentityService owns account credentials and authentication sessions.
 service IdentityService {
-  // Creates an account and starts the email-verification flow.
+  // Starts email verification for a new account. Existing accounts are not modified;
+  // the response is generic and never reveals whether the address is registered.
   rpc Register(RegisterRequest) returns (RegisterResponse);
   // Authenticates credentials and creates a refreshable session.
   rpc Login(LoginRequest) returns (LoginResponse);
@@ -37,6 +38,8 @@ message RegisterRequest {
   string display_name = 3;
 }
 
+// Generic response: user_id and created_at are intentionally left unset to
+// prevent account enumeration. account_status is always PENDING_VERIFICATION.
 message RegisterResponse {
   string user_id = 1;
   AccountStatus account_status = 2;
