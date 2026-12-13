@@ -239,6 +239,10 @@ pub mod unisender_go {
             );
             api_message.insert("body".to_owned(), Value::Object(body));
             api_message.insert("subject".to_owned(), json!(message.subject));
+            // Authentication emails contain single-use secrets in links. Do not
+            // allow click/open tracking to rewrite or expose those URLs.
+            api_message.insert("track_links".to_owned(), json!(0));
+            api_message.insert("track_read".to_owned(), json!(0));
 
             let sender = if message.from.trim().is_empty() {
                 &self.from_email
@@ -459,6 +463,8 @@ pub mod unisender_go {
             assert_eq!(body["message"]["from_email"], "noreply@example.com");
             assert_eq!(body["message"]["from_name"], "hAusWeis");
             assert_eq!(body["message"]["idempotence_key"], "delivery-123");
+            assert_eq!(body["message"]["track_links"], 0);
+            assert_eq!(body["message"]["track_read"], 0);
             assert_eq!(body["message"]["body"]["plaintext"], "Verify");
             assert_eq!(body["message"]["body"]["html"], "<p>Verify</p>");
         }
