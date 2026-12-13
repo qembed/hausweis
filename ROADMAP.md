@@ -6,6 +6,7 @@
 - Вертикальные сценарии доводим от интерфейса до PostgreSQL и событий.
 - Protobuf — единый формат; ConnectRPC over HTTP(S) для обычных API, Centrifugo/WebSocket для realtime.
 - SPA — Rust/WASM + Dominator + FRP; Rollup + @wasm-tool/rollup-plugin-rust для сборки. До готовности backend-контрактов допускается только mock-only каркас.
+- Отдельного application Gateway/BFF нет: NGINX отвечает за edge policy, общий `hausweis-service-runtime` — за сервисный security baseline, доменные сервисы — за ACL и бизнес-авторизацию. См. [ADR-0023](docs/adr/0023-edge-and-service-runtime.md).
 - Temporal OSS отвечает за durable workflows; PostgreSQL — основное транзакционное хранилище.
 
 ## Этапы
@@ -27,9 +28,10 @@
 ## Ближайшая последовательность
 1. Довести CreateOrganization RPC до компилируемого и проверяемого backend-среза.
 2. Зафиксировать полный OrganizationService contract: методы, request/response, auth, validation, error mapping, idempotency и event semantics.
-3. Держать SPA shell в mock-only режиме; не подменять контракт случайными DTO.
-4. После стабилизации контракта подключить сгенерированные Protobuf/ConnectRPC bindings и реализовать первый настоящий браузерный вертикальный сценарий.
-5. Обновлять статусы и ссылки Roadmap по фактическим завершённым срезам.
+3. Реализовать service runtime security baseline и изоляцию public/internal RPC согласно ADR-0023.
+4. Держать SPA shell в mock-only режиме; не подменять контракт случайными DTO.
+5. После стабилизации контракта подключить сгенерированные Protobuf/ConnectRPC bindings и реализовать первый настоящий браузерный вертикальный сценарий.
+6. Обновлять статусы и ссылки Roadmap по фактическим завершённым срезам.
 
 ## Definition of Done
 - Protobuf-контракт согласован и проверен на совместимость.
@@ -37,5 +39,7 @@
 - Транзакция, ограничения БД и outbox проверены тестами.
 - SPA использует FRP: facts → pure derivations → signal-bound DOM; нет mirrored derived state и imperative DOM.
 - Async effects имеют владельца, timeout/cancellation policy и явную обработку ошибок.
+- Public/internal RPC разделены, публичный allowlist проверяется по Protobuf descriptors, неизвестные методы запрещены.
+- Межсервисная workload identity не смешивается с user identity; mTLS включается до широкого межсервисного взаимодействия.
 - Есть backend и browser/client integration tests, включая негативные сценарии.
 - Документация, ADR и Roadmap отражают фактическое состояние.
