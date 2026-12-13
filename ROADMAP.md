@@ -26,6 +26,22 @@
 | 10. Durable workflows | Temporal workflows/activities, retries, compensation, visibility | Инфраструктурная основа; доменные workflows впереди |
 | 11. Production readiness | Observability, backups, load/security tests, deployment, secrets, SPF/DKIM/DMARC при появлении домена | Запланировано |
 
+## SPA — план реализации
+
+Подробное техническое задание: [docs/frontend/spa-foundation.md](docs/frontend/spa-foundation.md).
+
+| Подэтап | Содержание | Критерий завершения |
+|---|---|---|
+| 3.1. Foundation | Shell, authoritative state, FRP conventions, routing, 404, design tokens, responsive layout | Навигация и shell работают; derived state не дублируется |
+| 3.2. Organizations mock | Frontend API port, локальный mock provider, list/create/detail | Сквозной демонстрационный сценарий работает без сети |
+| 3.3. Quality | Unit tests, smoke/integration tests, доступность, production build | Основные сценарии покрыты проверками; сборка воспроизводима |
+| 3.4. Integration readiness | Документированная привязка frontend port к будущим RPC, error mapping, точка подключения generated bindings | Определена граница подключения без преждевременного сетевого клиента |
+| 3.5. Backend integration | Protobuf/ConnectRPC adapter и реальный сценарий Organizations | Только после стабилизации backend-контракта и прохождения security gates |
+
+До выполнения этапов 3.1–3.4 SPA остаётся mock-only. В рамках этих этапов запрещены временный REST/JSON API, реальные сетевые вызовы и самостоятельное изобретение frontend-контрактов вместо Protobuf.
+
+**FRP gate для каждого подэтапа:** authoritative facts → pure signal derivations → signal-bound DOM; эффекты изолированы от views и имеют lifecycle/error handling; imperative DOM mutation и mirrored derived state не допускаются.
+
 ## Ближайшая последовательность
 
 1. Реализовать и проверить обязательный service runtime security baseline; до этого не экспонировать новые public RPC.
