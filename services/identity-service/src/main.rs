@@ -52,6 +52,11 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             {
                 tracing::error!(%error, "expired Identity login throttle cleanup failed");
             }
+            if let Err(error) = sqlx::query("DELETE FROM identity_sensitive_request_attempts WHERE window_started_at < now() - interval '2 days' AND (next_allowed_at IS NULL OR next_allowed_at < now() - interval '1 hour')")
+                .execute(&cleanup_pool).await
+            {
+                tracing::error!(%error, "expired Identity sensitive-request throttle cleanup failed");
+            }
             // Verification tokens expire after 24 hours; retain pending accounts
             // for a further 24-hour recovery window, then cascade-delete them.
             if let Err(error) = sqlx::query("DELETE FROM accounts WHERE status=1 AND updated_at < now() - interval '48 hours'")
