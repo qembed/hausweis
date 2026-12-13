@@ -6,3 +6,7 @@
 .DS_Store
 .idea/
 .vscode/
+
+# SPA build artifacts
+apps/hausweis-spa/node_modules/
+apps/hausweis-spa/dist/

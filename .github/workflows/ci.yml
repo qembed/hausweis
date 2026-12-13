@@ -23,6 +23,7 @@ jobs:
       passport_service: ${{ steps.filter.outputs.passport_service }}
       notification_provider: ${{ steps.filter.outputs.notification_provider }}
       notification_worker: ${{ steps.filter.outputs.notification_worker }}
+      spa: ${{ steps.filter.outputs.spa }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,6 +32,11 @@ jobs:
         id: filter
         with:
           filters: |
+            spa:
+              - 'apps/hausweis-spa/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
             identity:
               - 'services/identity-service/**'
               - 'proto/hausweis/identity/**'
@@ -91,6 +97,22 @@ jobs:
               - 'infrastructure/temporal/**'
               - 'infrastructure/versions.env'
 
+  spa-rollup:
+    needs: changes
+    if: needs.changes.outputs.spa == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Rollup toolchain
+        working-directory: apps/hausweis-spa
+        run: npm install --no-audit --no-fund
+      - name: Build Rust/WASM SPA with Rollup
+        working-directory: apps/hausweis-spa
+        run: npm run build
+
   rust:
     needs: changes
     if: needs.changes.outputs.platform == 'true'
@@ -116,6 +138,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y protobuf-compiler libprotobuf-dev pkg-config
       - run: cargo check -p hausweis-proto --target wasm32-unknown-unknown
+      - run: cargo check -p hausweis-spa --target wasm32-unknown-unknown
       - run: cargo fmt --package hausweis-proto -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace

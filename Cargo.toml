@@ -6,6 +6,7 @@ members = [
     "crates/hausweis-service-runtime",
     "crates/hausweis-auth-context",
     "crates/hausweis-notification-provider",
+    "apps/hausweis-spa",
     "services/workflow-worker",
     "services/notification-worker",
     "services/service-template",
