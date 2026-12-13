@@ -27,6 +27,23 @@ services:
       retries: 20
       start_period: 10s
 
+
+  notification-role-provisioner:
+    image: ${POSTGRES_IMAGE:-postgres:18.7-bookworm}
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-hausweis}
+      PGPASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?Set POSTGRES_SUPERUSER_PASSWORD in .env}
+      IDENTITY_NOTIFICATION_DB_PASSWORD: ${IDENTITY_NOTIFICATION_DB_PASSWORD:?Set IDENTITY_NOTIFICATION_DB_PASSWORD in .env}
+    volumes:
+      - ../postgres/provision-notification-role.sh:/scripts/provision-notification-role.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/provision-notification-role.sh"]
+
   api-gateway:
     image: ${NGINX_IMAGE:-nginx:1.29.4-alpine}
     restart: unless-stopped
@@ -51,6 +68,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      notification-role-provisioner:
+        condition: service_completed_successfully
     secrets:
       - identity_ed25519_pkcs8
       - identity_delivery_encryption_key
