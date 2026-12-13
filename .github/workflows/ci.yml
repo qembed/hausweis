@@ -56,7 +56,7 @@ jobs:
               - 'crates/hausweis-rpc/**'
               - 'services/organization-service/**'
               - 'services/access-control-service/**'
-              - 'services/workflow-worker/**'
+              - 'crates/hausweis-notification-provider/**'\n              - 'Cargo.lock'\n              - 'services/workflow-worker/**'
               - 'services/service-template/**'
               - 'proto/hausweis/events/**'
               - 'proto/hausweis/transport/**'
