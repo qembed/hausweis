@@ -9,6 +9,7 @@ services:
       POSTGRES_DB: postgres
       IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env}
       IDENTITY_MIGRATOR_PASSWORD: ${IDENTITY_MIGRATOR_PASSWORD:?Set IDENTITY_MIGRATOR_PASSWORD in .env}
+      IDENTITY_NOTIFICATION_DB_PASSWORD: ${IDENTITY_NOTIFICATION_DB_PASSWORD:?Set IDENTITY_NOTIFICATION_DB_PASSWORD in .env}
       ORGANIZATION_DB_PASSWORD: ${ORGANIZATION_DB_PASSWORD:?Set ORGANIZATION_DB_PASSWORD in .env}
       ORGANIZATION_MIGRATOR_PASSWORD: ${ORGANIZATION_MIGRATOR_PASSWORD:?Set ORGANIZATION_MIGRATOR_PASSWORD in .env}
       ACCESS_DB_PASSWORD: ${ACCESS_DB_PASSWORD:?Set ACCESS_DB_PASSWORD in .env}
@@ -27,6 +28,23 @@ services:
       retries: 20
       start_period: 10s
 
+
+  notification-role-provisioner:
+    image: ${POSTGRES_IMAGE:-postgres:18.7-bookworm}
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-hausweis}
+      PGPASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?Set POSTGRES_SUPERUSER_PASSWORD in .env}
+      IDENTITY_NOTIFICATION_DB_PASSWORD: ${IDENTITY_NOTIFICATION_DB_PASSWORD:?Set IDENTITY_NOTIFICATION_DB_PASSWORD in .env}
+    volumes:
+      - ../postgres/provision-notification-role.sh:/scripts/provision-notification-role.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/provision-notification-role.sh"]
+
   api-gateway:
     image: ${NGINX_IMAGE:-nginx:1.29.4-alpine}
     restart: unless-stopped
@@ -35,6 +53,7 @@ services:
       - organization-service
       - access-control-service
       - house-passport-service
+      - notification-worker
     ports:
       - "127.0.0.1:8088:80"
     volumes:
@@ -51,6 +70,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      notification-role-provisioner:
+        condition: service_completed_successfully
     secrets:
       - identity_ed25519_pkcs8
       - identity_delivery_encryption_key
@@ -256,6 +277,34 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
 
+
+  notification-worker:
+    image: hausweis/notification-worker:local
+    build:
+      context: ../..
+      dockerfile: services/notification-worker/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      notification-role-provisioner:
+        condition: service_completed_successfully
+    secrets:
+      - identity_delivery_encryption_key
+      - unisender_go_api_key
+    environment:
+      IDENTITY_NOTIFICATION_DATABASE_URL: postgres://identity_notification_app:${IDENTITY_NOTIFICATION_DB_PASSWORD}@postgres:5432/identity_db
+      IDENTITY_DELIVERY_ENCRYPTION_KEY_PATH: /run/secrets/identity_delivery_encryption_key
+      UNISENDER_GO_API_KEY_FILE: /run/secrets/unisender_go_api_key
+      UNISENDER_GO_FROM_EMAIL: ${UNISENDER_GO_FROM_EMAIL:-no-reply@example.invalid}
+      UNISENDER_GO_FROM_NAME: ${UNISENDER_GO_FROM_NAME:-hAusWeis}
+      NOTIFICATION_PROVIDER: ${NOTIFICATION_PROVIDER:-disabled}
+      NOTIFICATION_HTTP_ADDR: ${NOTIFICATION_HTTP_ADDR:-0.0.0.0:8081}
+      IDENTITY_PUBLIC_BASE_URL: ${IDENTITY_PUBLIC_BASE_URL:-http://localhost:3000}
+      IDENTITY_VERIFICATION_PATH: ${IDENTITY_VERIFICATION_PATH:-/verify-email}
+      IDENTITY_PASSWORD_RESET_PATH: ${IDENTITY_PASSWORD_RESET_PATH:-/reset-password}
+      RUST_LOG: info
+
   workflow-worker:
     image: hausweis/workflow-worker:local
     build:
@@ -287,6 +336,8 @@ secrets:
     file: ${IDENTITY_ED25519_PKCS8_FILE:?Set IDENTITY_ED25519_PKCS8_FILE in .env}
   identity_delivery_encryption_key:
     file: ${IDENTITY_DELIVERY_ENCRYPTION_KEY_FILE:?Set IDENTITY_DELIVERY_ENCRYPTION_KEY_FILE in .env}
+  unisender_go_api_key:
+    file: ${UNISENDER_GO_API_KEY_FILE:-/dev/null}
 
 volumes:
   postgres_data:

@@ -9,6 +9,10 @@ publish = false
 [dependencies]
 buffa.workspace = true
 buffa-types.workspace = true
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+connectrpc = { workspace = true, features = ["axum", "client"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
 connectrpc.workspace = true
 
 [build-dependencies]

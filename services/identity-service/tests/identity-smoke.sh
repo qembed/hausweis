@@ -73,8 +73,11 @@ PENDING_AGE_SQL="UPDATE accounts SET updated_at=now()-interval '47 hours' WHERE 
 compose exec -T -e "SQL=$PENDING_AGE_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -v ON_ERROR_STOP=1 -c "$SQL"'
 rpc ResendVerification ResendVerificationRequest ResendVerificationResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
 rpc ResendVerification ResendVerificationRequest ResendVerificationResponse "email: \"unknown-${EMAIL}\"" 200 | grep -q 'accepted: true'
-DELIVERY_COUNT="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT count(*) FROM identity_notification_deliveries WHERE delivery_type = '\''email_verification'\''"')"
-[[ "$DELIVERY_COUNT" -ge 2 ]]
+# The resend replaces the stale queued verification message; an immediate
+# repeat is accepted generically but must not add another delivery.
+rpc ResendVerification ResendVerificationRequest ResendVerificationResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
+DELIVERY_COUNT="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT count(*) FROM identity_notification_deliveries WHERE delivery_type = '\''email_verification'\'' AND delivered_at IS NULL AND expires_at>now()"')"
+[[ "$DELIVERY_COUNT" == 1 ]]
 PENDING_AGE_SQL="SELECT extract(epoch FROM (now()-updated_at))::bigint FROM accounts WHERE id='${USER_ID}'::uuid"
 PENDING_AGE_SECONDS="$(compose exec -T -e "SQL=$PENDING_AGE_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -v ON_ERROR_STOP=1 -Atc "$SQL"')"
 [[ "$PENDING_AGE_SECONDS" -ge 0 && "$PENDING_AGE_SECONDS" -lt 60 ]]

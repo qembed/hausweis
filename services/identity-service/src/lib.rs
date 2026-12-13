@@ -230,12 +230,27 @@ fn encrypt_notification_secret(token: &str) -> Result<Vec<u8>, ConnectError> {
     Ok(envelope)
 }
 
-async fn enqueue_notification_delivery(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, delivery_type: &str, user_id: Uuid, recipient: &str, display_name: &str, token: &str, expires_at: u64) -> Result<(), ConnectError> {
+async fn enqueue_notification_delivery(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, delivery_type: &str, user_id: Uuid, recipient: &str, display_name: &str, token: &str, expires_at: u64) -> Result<bool, ConnectError> {
+    // Serialize capacity admission so concurrent requests cannot all observe
+    // spare queue capacity and overshoot the global hard limit.
+    sqlx::query("SELECT pg_advisory_xact_lock(734829104)")
+        .execute(&mut **tx).await.map_err(|e| internal_db_error(e, "notification capacity lock"))?;
+    let global_pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM identity_notification_deliveries WHERE submitted_at IS NULL AND dead_lettered_at IS NULL AND expires_at > now()"
+    ).fetch_one(&mut **tx).await.map_err(|e| internal_db_error(e, "notification global capacity"))?;
+    let account_pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM identity_notification_deliveries WHERE user_id=$1 AND submitted_at IS NULL AND dead_lettered_at IS NULL AND expires_at > now()"
+    ).bind(user_id).fetch_one(&mut **tx).await
+        .map_err(|e| internal_db_error(e, "notification account capacity"))?;
+    if global_pending >= 10_000 || account_pending >= 3 {
+        tracing::warn!(delivery_type, global_pending, account_pending, "Identity notification queue admission rejected at capacity");
+        return Ok(false);
+    }
     let encrypted_payload = encrypt_notification_secret(token)?;
     sqlx::query("INSERT INTO identity_notification_deliveries (id,delivery_type,user_id,recipient,display_name,encrypted_payload,expires_at) VALUES ($1,$2,$3,$4,$5,$6,to_timestamp($7))")
         .bind(Uuid::new_v4()).bind(delivery_type).bind(user_id).bind(recipient).bind(display_name).bind(encrypted_payload).bind(expires_at as i64)
         .execute(&mut **tx).await.map_err(|e| internal_db_error(e, "notification delivery insert"))?;
-    Ok(())
+    Ok(true)
 }
 
 async fn enqueue_outbox(
@@ -300,8 +315,13 @@ impl IdentityServiceImpl {
             sqlx::query("INSERT INTO email_verification_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,to_timestamp($4))")
                 .bind(Uuid::new_v4()).bind(user_id).bind(token_hash(&verification_token)).bind(expires_at as i64)
                 .execute(&mut *tx).await.map_err(|e| internal_db_error(e, "register verification token"))?;
-            enqueue_outbox(&mut tx, "identity.email_verification.requested", outbox_payload(&user_id.to_string())).await?;
-            enqueue_notification_delivery(&mut tx, "email_verification", user_id, &email, &display_name, &verification_token, expires_at).await?;
+            if enqueue_notification_delivery(&mut tx, "email_verification", user_id, &email, &display_name, &verification_token, expires_at).await? {
+                enqueue_outbox(&mut tx, "identity.email_verification.requested", outbox_payload(&user_id.to_string())).await?;
+            } else {
+                sqlx::query("UPDATE email_verification_tokens SET consumed_at=now() WHERE token_hash=$1")
+                    .bind(token_hash(&verification_token)).execute(&mut *tx).await
+                    .map_err(|e| internal_db_error(e, "discard unqueued verification token"))?;
+            }
         }
         tx.commit().await.map_err(|e| internal_db_error(e, "register commit"))?;
         Response::ok(RegisterResponse {
@@ -319,7 +339,7 @@ impl IdentityServiceImpl {
         // Email gets a short cooldown only: it must never become a durable
         // account lockout primitive. IP and email/IP buckets cap queue creation.
         for (scope, fingerprint, window_seconds, max_requests, cooldown_seconds) in [
-            (1_i16, &email_fingerprint, 86_400_i64, 0_i32, 60_i64),
+            (1_i16, &email_fingerprint, 86_400_i64, 0_i32, if request_type == 3 { 300_i64 } else { 60_i64 }),
             (2_i16, &ip_fingerprint, 3_600_i64, 20_i32, 0_i64),
             (3_i16, &pair_fingerprint, 3_600_i64, 3_i32, 0_i64),
         ] {
@@ -503,11 +523,14 @@ impl IdentityServiceImpl {
         Response::ok(LogoutResponse { revoked: result.rows_affected() > 0, ..Default::default() })
     }
 
-    async fn resend_verification(&self, email: String) -> ServiceResult<ResendVerificationResponse> {
+    async fn resend_verification(&self, email: String, client_ip: String) -> ServiceResult<ResendVerificationResponse> {
         let normalized_email = email.trim().to_lowercase();
         // Keep the response indistinguishable for malformed, unknown, active and
         // throttled accounts so this endpoint cannot be used for enumeration.
         if !validate_email(&normalized_email) {
+            return Response::ok(ResendVerificationResponse { accepted: true, ..Default::default() });
+        }
+        if !self.allow_sensitive_request(3, &normalized_email, &client_ip).await? {
             return Response::ok(ResendVerificationResponse { accepted: true, ..Default::default() });
         }
         let fingerprint = email_rate_limit_fingerprint(&normalized_email)?;
@@ -542,8 +565,18 @@ impl IdentityServiceImpl {
         sqlx::query("INSERT INTO email_verification_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,to_timestamp($4))")
             .bind(Uuid::new_v4()).bind(user_id).bind(token_hash(&token)).bind(expires_at as i64)
             .execute(&mut *tx).await.map_err(|e| internal_db_error(e, "resend create token"))?;
-        enqueue_outbox(&mut tx, "identity.email_verification.requested", outbox_payload(&user_id.to_string())).await?;
-        enqueue_notification_delivery(&mut tx, "email_verification", user_id, &recipient, &display_name, &token, expires_at).await?;
+        // Replacing a verification token makes any older queued verification
+        // message stale; discard those pending deliveries in the same transaction.
+        sqlx::query("DELETE FROM identity_notification_deliveries WHERE user_id=$1 AND delivery_type='email_verification' AND submitted_at IS NULL AND delivered_at IS NULL")
+            .bind(user_id).execute(&mut *tx).await
+            .map_err(|e| internal_db_error(e, "replace pending verification deliveries"))?;
+        if enqueue_notification_delivery(&mut tx, "email_verification", user_id, &recipient, &display_name, &token, expires_at).await? {
+            enqueue_outbox(&mut tx, "identity.email_verification.requested", outbox_payload(&user_id.to_string())).await?;
+        } else {
+            sqlx::query("UPDATE email_verification_tokens SET consumed_at=now() WHERE token_hash=$1")
+                .bind(token_hash(&token)).execute(&mut *tx).await
+                .map_err(|e| internal_db_error(e, "discard unqueued verification token"))?;
+        }
         tx.commit().await.map_err(|e| internal_db_error(e, "resend verification commit"))?;
         Response::ok(ResendVerificationResponse { accepted: true, ..Default::default() })
     }
@@ -605,8 +638,13 @@ impl IdentityServiceImpl {
             sqlx::query("INSERT INTO password_reset_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,now() + interval '30 minutes')")
                 .bind(Uuid::new_v4()).bind(user_id).bind(token_hash(&token)).execute(&mut *tx).await
                 .map_err(|e| internal_db_error(e, "password reset token"))?;
-            enqueue_outbox(&mut tx, "identity.password_reset.requested", outbox_payload(&user_id.to_string())).await?;
-            enqueue_notification_delivery(&mut tx, "password_reset", user_id, &recipient, &display_name, &token, expires_at).await?;
+            if enqueue_notification_delivery(&mut tx, "password_reset", user_id, &recipient, &display_name, &token, expires_at).await? {
+                enqueue_outbox(&mut tx, "identity.password_reset.requested", outbox_payload(&user_id.to_string())).await?;
+            } else {
+                sqlx::query("UPDATE password_reset_tokens SET consumed_at=now() WHERE token_hash=$1")
+                    .bind(token_hash(&token)).execute(&mut *tx).await
+                    .map_err(|e| internal_db_error(e, "discard unqueued password reset token"))?;
+            }
         }
         tx.commit().await.map_err(|e| internal_db_error(e, "password reset commit"))?;
         Response::ok(RequestPasswordResetResponse { accepted: true, ..Default::default() })
@@ -657,8 +695,9 @@ impl IdentityService for IdentityServiceImpl {
     async fn logout(&self, _ctx: RequestContext, request: ServiceRequest<'_, LogoutRequest>) -> ServiceResult<LogoutResponse> {
         self.logout(request.refresh_token.to_string()).await
     }
-    async fn resend_verification(&self, _ctx: RequestContext, request: ServiceRequest<'_, ResendVerificationRequest>) -> ServiceResult<ResendVerificationResponse> {
-        self.resend_verification(request.email.to_string()).await
+    async fn resend_verification(&self, ctx: RequestContext, request: ServiceRequest<'_, ResendVerificationRequest>) -> ServiceResult<ResendVerificationResponse> {
+        let client_ip = trusted_client_ip(&ctx)?;
+        self.resend_verification(request.email.to_string(), client_ip).await
     }
     async fn verify_email(&self, _ctx: RequestContext, request: ServiceRequest<'_, VerifyEmailRequest>) -> ServiceResult<VerifyEmailResponse> {
         self.verify_email(request.token.to_string(), request.password.to_string()).await
