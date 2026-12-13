@@ -17,6 +17,7 @@ CREATE INDEX identity_notification_deliveries_due_idx
 
 -- This role is created by infrastructure/postgres/init-databases.sh.
 -- It can claim/update queue rows, but cannot create, delete, or read other Identity data.
+GRANT USAGE ON SCHEMA public TO identity_notification_app;
 GRANT SELECT ON identity_notification_deliveries TO identity_notification_app;
 GRANT UPDATE (
     attempt_count,
