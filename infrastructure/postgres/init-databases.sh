@@ -4,6 +4,7 @@ set -Eeuo pipefail
 : "${POSTGRES_USER:?POSTGRES_USER is required}"
 : "${IDENTITY_DB_PASSWORD:?IDENTITY_DB_PASSWORD is required}"
 : "${IDENTITY_MIGRATOR_PASSWORD:?IDENTITY_MIGRATOR_PASSWORD is required}"
+: "${IDENTITY_NOTIFICATION_DB_PASSWORD:?IDENTITY_NOTIFICATION_DB_PASSWORD is required}"
 : "${ORGANIZATION_DB_PASSWORD:?ORGANIZATION_DB_PASSWORD is required}"
 : "${ORGANIZATION_MIGRATOR_PASSWORD:?ORGANIZATION_MIGRATOR_PASSWORD is required}"
 : "${ACCESS_DB_PASSWORD:?ACCESS_DB_PASSWORD is required}"
@@ -14,6 +15,7 @@ set -Eeuo pipefail
 psql --username "$POSTGRES_USER" --dbname postgres \
   --set=identity_password="$IDENTITY_DB_PASSWORD" \
   --set=identity_migrator_password="$IDENTITY_MIGRATOR_PASSWORD" \
+  --set=identity_notification_password="$IDENTITY_NOTIFICATION_DB_PASSWORD" \
   --set=organization_password="$ORGANIZATION_DB_PASSWORD" \
   --set=organization_migrator_password="$ORGANIZATION_MIGRATOR_PASSWORD" \
   --set=access_password="$ACCESS_DB_PASSWORD" \
@@ -22,6 +24,7 @@ psql --username "$POSTGRES_USER" --dbname postgres \
   --set=passport_migrator_password="$HOUSE_PASSPORT_MIGRATOR_PASSWORD" <<'SQL'
 CREATE ROLE identity_app LOGIN PASSWORD :'identity_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
 CREATE ROLE identity_migrator LOGIN PASSWORD :'identity_migrator_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+CREATE ROLE identity_notification_app LOGIN PASSWORD :'identity_notification_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
 CREATE ROLE organization_app LOGIN PASSWORD :'organization_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
 CREATE ROLE organization_migrator LOGIN PASSWORD :'organization_migrator_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
 CREATE ROLE access_app LOGIN PASSWORD :'access_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
@@ -36,7 +39,7 @@ REVOKE CONNECT, CREATE, TEMPORARY ON DATABASE identity_db FROM PUBLIC;
 REVOKE CONNECT, CREATE, TEMPORARY ON DATABASE organization_db FROM PUBLIC;
 REVOKE CONNECT, CREATE, TEMPORARY ON DATABASE access_db FROM PUBLIC;
 REVOKE CONNECT, CREATE, TEMPORARY ON DATABASE house_passport_db FROM PUBLIC;
-GRANT CONNECT, TEMPORARY ON DATABASE identity_db TO identity_app, identity_migrator;
+GRANT CONNECT, TEMPORARY ON DATABASE identity_db TO identity_app, identity_migrator, identity_notification_app;
 GRANT CONNECT, TEMPORARY ON DATABASE organization_db TO organization_app, organization_migrator;
 GRANT CONNECT, TEMPORARY ON DATABASE access_db TO access_app, access_migrator;
 GRANT CONNECT, TEMPORARY ON DATABASE house_passport_db TO house_passport_app, house_passport_migrator;
