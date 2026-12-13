@@ -6,7 +6,7 @@ use buffa::Message;
 use buffa_types::google::protobuf::Timestamp;
 use connectrpc::{ConnectError, RequestContext, Response, ServiceRequest, ServiceResult};
 use hausweis_proto::proto::hausweis::identity::v1::{
-    AccountStatus, IdentityOutboxPayload, IdentityService,
+    IdentityOutboxPayload, IdentityService,
     LoginRequest, LoginResponse, LogoutRequest, LogoutResponse,
     RefreshSessionRequest, RefreshSessionResponse, RegisterRequest, RegisterResponse,
     RequestPasswordResetRequest, RequestPasswordResetResponse, ResendVerificationRequest, ResendVerificationResponse, ResetPasswordRequest,
