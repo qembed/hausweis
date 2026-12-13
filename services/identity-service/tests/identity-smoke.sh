@@ -79,14 +79,10 @@ rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"${VERIFY_TOKEN}
 
 echo "5/11 Register is enumeration-safe and has application-level email/IP limits"
 rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" display_name: \"CI Active Account\"" 200 >/tmp/register-active.txt
-echo "Active-account Register response:"
-cat /tmp/register-active.txt
 grep -q 'accepted: true' /tmp/register-active.txt
 ! grep -Eq 'user_id:|account_status:|created_at:' /tmp/register-active.txt
-echo "Active-account generic response verified."
 LIMIT_EMAIL="register-limit-${GITHUB_RUN_ID:-local}@example.test"
 for attempt in $(seq 1 4); do
-  echo "Registration email throttle attempt ${attempt}"
   rpc Register RegisterRequest RegisterResponse "email: \"${LIMIT_EMAIL}\" display_name: \"CI Rate Limit\"" 200 | grep -q 'accepted: true'
 done
 echo "Registration email throttle requests completed."
@@ -95,7 +91,6 @@ echo "Verification tokens issued for limited email: $REGISTRATION_TOKENS"
 [[ "$REGISTRATION_TOKENS" == "3" ]]
 CLIENT_IP="198.51.100.13"
 for attempt in $(seq 1 21); do
-  echo "Registration IP throttle attempt ${attempt}"
   rpc Register RegisterRequest RegisterResponse "email: \"register-ip-${attempt}-${GITHUB_RUN_ID:-local}@example.test\" display_name: \"CI IP Limit\"" 200 | grep -q 'accepted: true'
 done
 LAST_IP_EMAIL="register-ip-21-${GITHUB_RUN_ID:-local}@example.test"
@@ -150,7 +145,7 @@ for attempt in $(seq 1 11); do
 done
 RESET_IP_REQUESTS="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT max(requests) FROM identity_request_limits WHERE scope=4"')"
 [[ "$RESET_IP_REQUESTS" == "10" ]]
-CLIENT_IP="198.51.100.10"
+CLIENT_IP="198.51.100.12"
 
 echo "9/11 Reset password using an isolated test token fixture"
 RESET_TOKEN="ci-password-reset-token-${GITHUB_RUN_ID:-local}"
