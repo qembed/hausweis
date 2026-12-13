@@ -457,7 +457,8 @@ pub mod unisender_go {
 
         #[test]
         fn rejects_provider_idempotence_keys_longer_than_64_characters() {
-            let provider = UnisenderGoEmailProvider::new("test-api-key", "noreply@example.com", None).unwrap();
+            let provider =
+                UnisenderGoEmailProvider::new("test-api-key", "noreply@example.com", None).unwrap();
             let message = EmailMessage {
                 idempotency_key: "x".repeat(65),
                 from: "noreply@example.com".to_owned(),
@@ -499,7 +500,10 @@ mod tests {
 
     #[test]
     fn only_transient_and_rate_limit_errors_are_retryable() {
-        assert!(ProviderError::new(ProviderErrorKind::Transient { retry_after: None }, None).is_retryable());
+        assert!(
+            ProviderError::new(ProviderErrorKind::Transient { retry_after: None }, None)
+                .is_retryable()
+        );
         assert!(
             ProviderError::new(
                 ProviderErrorKind::RateLimited {
