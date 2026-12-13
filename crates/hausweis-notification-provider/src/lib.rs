@@ -288,6 +288,12 @@ pub mod unisender_go {
                         Some("unisender_go_rate_limited".to_owned()),
                     ));
                 }
+                if status == StatusCode::REQUEST_TIMEOUT || status == StatusCode::TOO_EARLY {
+                    return Err(ProviderError::new(
+                        ProviderErrorKind::Transient { retry_after },
+                        Some("unisender_go_request_timeout".to_owned()),
+                    ));
+                }
                 if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
                     return Err(ProviderError::new(
                         ProviderErrorKind::Configuration,
@@ -296,7 +302,7 @@ pub mod unisender_go {
                 }
                 if status.is_server_error() {
                     return Err(ProviderError::new(
-                        ProviderErrorKind::Transient { retry_after: None },
+                        ProviderErrorKind::Transient { retry_after },
                         Some("unisender_go_server_error".to_owned()),
                     ));
                 }
