@@ -26,10 +26,10 @@ pub struct EmailMessage {
 }
 
 /// Provider acknowledgement. It means accepted by the provider, not delivered
-/// to the recipient's mailbox.
+/// to the recipient's mailbox. The reference may identify a job or message.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SendReceipt {
-    pub provider_message_id: Option<String>,
+    pub provider_reference: Option<String>,
 }
 
 /// Normalized failure categories used by the worker's retry/dead-letter policy.
@@ -332,7 +332,7 @@ pub mod unisender_go {
                 // this delivery key, avoiding another attempt and duplicate email.
                 if api_code == Some(DUPLICATE_IDEMPOTENCE_CODE) {
                     return Ok(SendReceipt {
-                        provider_message_id: None,
+                        provider_reference: None,
                     });
                 }
 
