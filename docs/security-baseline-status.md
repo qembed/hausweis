@@ -28,7 +28,7 @@
 | Закрытие и защита публичных security-sensitive endpoints (включая reset_password) | Проверить; в review отмечен потенциально открытый reset_password | Identity | Auth/abuse tests, enumeration checks, rate limits и negative tests на доступ без требуемого proof |
 | JWKS rotation и key rollover | Запланировано / проверить фактическую реализацию | Identity | Тесты overlap старого/нового ключа, неизвестного kid, истечения и удаления старого ключа |
 | Разделение миграционной и runtime DB identities | Не подтверждено; миграции при старте используют общий pool по имеющимся данным review | Database / platform | Deployment test: runtime DB role не имеет DDL; migrator credentials не доступны runtime |
-| Centrifugo authorization и subscription boundaries | Проверить отдельным review | Realt ime / domain owners | Negative tests на unauthorized channel subscribe/publish и ограничения client token |
+| Centrifugo authorization и subscription boundaries | Проверить отдельным review | Realtime / domain owners | Negative tests на unauthorized channel subscribe/publish и ограничения client token |
 | Security review при изменении public/internal exposure | Запланировано | Maintainers / security reviewers | CODEOWNERS или обязательная review policy для Protobuf exposure options и edge routing manifest |
 
 ## Границы этого реестра
