@@ -1,7 +1,7 @@
 use std::{collections::HashSet, error::Error, net::SocketAddr, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
 
 use axum::{Json, Router as AxumRouter, body::Body, extract::State, http::{Request, StatusCode}, middleware::{from_fn_with_state, Next}, response::{IntoResponse, Response as HttpResponse}, routing::get};
-use hausweis_auth_context::{JwtVerifier};
+use hausweis_auth_context::JwtVerifier;
 use connectrpc::{
     RequestContext, Response, Router as ConnectRouter, ServiceRequest, ServiceResult,
 };
@@ -15,6 +15,11 @@ use hausweis_rpc::{
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
+
+const RUNTIME_METHODS: [&str; 2] = [
+    "/hausweis.infrastructure.v1.RuntimeService/GetRuntimeInfo",
+    "/hausweis.infrastructure.v1.RuntimeService/CheckReadiness",
+];
 
 #[derive(Clone)]
 struct HttpState {
@@ -70,16 +75,22 @@ impl RuntimeServiceTrait for RuntimeServiceImpl {
                 message: "database connection is healthy".into(),
                 ..Default::default()
             }),
-            Err(error) => Err(connectrpc::ConnectError::unavailable(format!(
-                "database unavailable: {error}"
-            ))),
+            Err(error) => {
+                tracing::error!(%error, "ConnectRPC readiness check failed");
+                Err(connectrpc::ConnectError::unavailable(
+                    "service dependency is not ready",
+                ))
+            }
         }
     }
 }
 
-
 #[derive(Clone)]
-struct AuthState { verifier: JwtVerifier, public_paths: Arc<HashSet<String>> }
+struct AuthState {
+    verifier: JwtVerifier,
+    allowed_paths: Arc<HashSet<String>>,
+    public_paths: Arc<HashSet<String>>,
+}
 
 async fn authenticate(
     State(state): State<AuthState>,
@@ -87,7 +98,16 @@ async fn authenticate(
     next: Next,
 ) -> HttpResponse {
     let path = request.uri().path();
-    if path == "/healthz" || path == "/readyz" || state.public_paths.contains(path) { return next.run(request).await; }
+    if path == "/healthz" || path == "/readyz" {
+        return next.run(request).await;
+    }
+    if !state.allowed_paths.contains(path) {
+        return not_found();
+    }
+    if state.public_paths.contains(path) {
+        return next.run(request).await;
+    }
+
     let token = request.headers().get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
     let Some(token) = token else { return connect_unauthenticated("missing bearer token"); };
@@ -98,9 +118,21 @@ async fn authenticate(
     }
 }
 
+fn not_found() -> HttpResponse {
+    (StatusCode::NOT_FOUND, "not found").into_response()
+}
+
 fn connect_unauthenticated(message: &str) -> HttpResponse {
     let body = serde_json::json!({"code":"unauthenticated","message":message});
     (StatusCode::UNAUTHORIZED, [(axum::http::header::CONTENT_TYPE, "application/json"), (axum::http::HeaderName::from_static("connect-protocol-version"), "1")], axum::Json(body)).into_response()
+}
+
+fn build_path_sets(public_paths: &[&str], protected_paths: &[&str]) -> (HashSet<String>, HashSet<String>) {
+    let mut allowed: HashSet<String> = RUNTIME_METHODS.iter().map(|path| (*path).to_owned()).collect();
+    allowed.extend(public_paths.iter().map(|path| (*path).to_owned()));
+    allowed.extend(protected_paths.iter().map(|path| (*path).to_owned()));
+    let public = public_paths.iter().map(|path| (*path).to_owned()).collect();
+    (allowed, public)
 }
 
 /// One HTTP listener serves health/readiness and ConnectRPC endpoints.
@@ -121,18 +153,33 @@ pub async fn run_with_routes(
     run_with_routes_and_connect(service_name, pool, http_addr, extra_routes, ConnectRouter::new()).await
 }
 
-/// Runs the standard runtime endpoints plus caller-provided Connect services.
+/// Runs the standard runtime endpoints; caller-provided RPC methods are denied by default.
 pub async fn run_with_routes_and_connect(
     service_name: &'static str, pool: PgPool, http_addr: &str,
     extra_routes: AxumRouter, connect_services: ConnectRouter,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
-    run_with_routes_and_connect_public_methods(service_name, pool, http_addr, extra_routes, connect_services, &[]).await
+    run_with_routes_and_connect_method_policies(
+        service_name, pool, http_addr, extra_routes, connect_services, &[], &[],
+    ).await
 }
 
-/// Authentication is enabled by default; only exact service-declared paths are public.
+/// Backwards-compatible entry point for services whose declared methods are all public.
 pub async fn run_with_routes_and_connect_public_methods(
     service_name: &'static str, pool: PgPool, http_addr: &str,
     extra_routes: AxumRouter, connect_services: ConnectRouter, public_paths: &[&str],
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    run_with_routes_and_connect_method_policies(
+        service_name, pool, http_addr, extra_routes, connect_services, public_paths, &[],
+    ).await
+}
+
+/// Only exact paths in public_paths or protected_paths are routable.
+/// Public paths bypass JWT; protected paths require a verified bearer token.
+/// Every other ConnectRPC path is denied before reaching the Connect router.
+pub async fn run_with_routes_and_connect_method_policies(
+    service_name: &'static str, pool: PgPool, http_addr: &str,
+    extra_routes: AxumRouter, connect_services: ConnectRouter,
+    public_paths: &[&str], protected_paths: &[&str],
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     let address: SocketAddr = http_addr.parse()?;
     let listener = TcpListener::bind(address).await?;
@@ -146,13 +193,49 @@ pub async fn run_with_routes_and_connect_public_methods(
         .merge(extra_routes)
         .with_state(HttpState { pool })
         .fallback_service(connect_router.into_axum_service());
+
     // AUTH_REQUIRED is intentionally ignored: authentication is fail-closed.
     let jwks = std::env::var("AUTH_JWKS_JSON")?;
     let verifier = JwtVerifier::from_jwks_json(&jwks, std::env::var("AUTH_ISSUER")?, std::env::var("AUTH_AUDIENCE")?)?;
-    let public_paths = public_paths.iter().map(|path| (*path).to_owned()).collect();
-    let app = app.layer(from_fn_with_state(AuthState { verifier, public_paths: Arc::new(public_paths) }, authenticate));
+    let (allowed_paths, public_paths) = build_path_sets(public_paths, protected_paths);
+    let app = app.layer(from_fn_with_state(
+        AuthState {
+            verifier,
+            allowed_paths: Arc::new(allowed_paths),
+            public_paths: Arc::new(public_paths),
+        },
+        authenticate,
+    ));
 
     tracing::info!(service_name, %address, "starting ConnectRPC domain service");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_exactly_declared_rpc_methods_are_allowed() {
+        let (allowed, public) = build_path_sets(
+            &["/hausweis.identity.v1.IdentityService/Login"],
+            &["/hausweis.organization.v1.OrganizationService/CreateOrganization"],
+        );
+        assert!(allowed.contains("/hausweis.identity.v1.IdentityService/Login"));
+        assert!(allowed.contains("/hausweis.organization.v1.OrganizationService/CreateOrganization"));
+        assert!(allowed.contains(RUNTIME_METHODS[0]));
+        assert!(!allowed.contains("/hausweis.identity.v1.IdentityService/Unknown"));
+        assert!(!allowed.contains("/hausweis.organization.v1.OrganizationService/ListMemberships"));
+        assert!(!allowed.contains("/hausweis.organization.v1.OrganizationService/CreateOrganization/"));
+        assert!(public.contains("/hausweis.identity.v1.IdentityService/Login"));
+        assert!(!public.contains("/hausweis.organization.v1.OrganizationService/CreateOrganization"));
+    }
+
+    #[test]
+    fn empty_policy_denies_all_domain_methods() {
+        let (allowed, public) = build_path_sets(&[], &[]);
+        assert_eq!(allowed.len(), RUNTIME_METHODS.len());
+        assert!(public.is_empty());
+    }
 }
