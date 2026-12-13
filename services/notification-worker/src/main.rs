@@ -169,13 +169,13 @@ fn required_env(name: &str) -> Result<String, Box<dyn Error>> {
 
 async fn claim_delivery(pool: &PgPool) -> Result<Option<Delivery>, sqlx::Error> {
     sqlx::query(
-        "UPDATE identity_notification_deliveries SET dead_lettered_at=now(), locked_until=NULL, last_error_code='delivery_expired' WHERE submitted_at IS NULL AND dead_lettered_at IS NULL AND expires_at <= now()",
+        "UPDATE identity_notification_deliveries SET dead_lettered_at=now(), locked_until=NULL, encrypted_payload=decode('', 'hex'), last_error_code='delivery_expired' WHERE submitted_at IS NULL AND dead_lettered_at IS NULL AND expires_at <= now()",
     )
     .execute(pool)
     .await?;
 
     sqlx::query(
-        "UPDATE identity_notification_deliveries SET dead_lettered_at=now(), locked_until=NULL, last_error_code='max_attempts_exceeded' WHERE submitted_at IS NULL AND dead_lettered_at IS NULL AND attempt_count >= $1 AND (locked_until IS NULL OR locked_until < now())",
+        "UPDATE identity_notification_deliveries SET dead_lettered_at=now(), locked_until=NULL, encrypted_payload=decode('', 'hex'), last_error_code='max_attempts_exceeded' WHERE submitted_at IS NULL AND dead_lettered_at IS NULL AND attempt_count >= $1 AND (locked_until IS NULL OR locked_until < now())",
     )
     .bind(MAX_ATTEMPTS)
     .execute(pool)
@@ -358,7 +358,7 @@ async fn handle_provider_error(
 
 async fn dead_letter(pool: &PgPool, id: Uuid, code: &str) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE identity_notification_deliveries SET dead_lettered_at=now(), locked_until=NULL, last_error_code=$2 WHERE id=$1",
+        "UPDATE identity_notification_deliveries SET dead_lettered_at=now(), locked_until=NULL, encrypted_payload=decode('', 'hex'), last_error_code=$2 WHERE id=$1",
     )
     .bind(id)
     .bind(code)
