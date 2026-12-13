@@ -119,6 +119,8 @@ jobs:
       - run: cargo check -p hausweis-notification-provider --features unisender-go
       - run: cargo clippy -p hausweis-notification-provider --all-targets --features unisender-go -- -D warnings
       - run: cargo test -p hausweis-notification-provider --features unisender-go
+      - name: Verify workflow worker locked build with resolved dependencies
+        run: docker build -f services/workflow-worker/Dockerfile -t hausweis-workflow-worker-ci .
       - name: Preserve resolved notification lockfile
         uses: actions/upload-artifact@v4
         with:
