@@ -36,7 +36,7 @@ pub struct SendReceipt {
 /// Do not store raw provider response bodies or credentials in these errors.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ProviderErrorKind {
-    /// Temporary network/provider failure; retry with backoff.
+    /// Temporary network/provider failure; retry after the supplied delay.
     Transient { retry_after: Option<Duration> },
     /// Provider throttling; retry no earlier than the supplied delay.
     RateLimited { retry_after: Option<Duration> },
@@ -97,52 +97,23 @@ impl EmailProvider for UnconfiguredEmailProvider {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn unconfigured_provider_fails_closed() {
-        let message = EmailMessage {
-            idempotency_key: "delivery-123".to_owned(),
-            from: "noreply@example.invalid".to_owned(),
-            from_name: None,
-            to: "user@example.invalid".to_owned(),
-            subject: "Verify your email".to_owned(),
-            text_body: Some("Open the verification link".to_owned()),
-            html_body: None,
-        };
-
-        let error = UnconfiguredEmailProvider.send(&message).await.unwrap_err();
-        assert_eq!(error.kind, ProviderErrorKind::NotConfigured);
-        assert!(!error.is_retryable());
-    }
-
-    #[test]
-    fn only_transient_and_rate_limit_errors_are_retryable() {
-        assert!(ProviderError::new(ProviderErrorKind::Transient { retry_after: None }, None).is_retryable());
-        assert!(ProviderError::new(
-            ProviderErrorKind::RateLimited { retry_after: Some(Duration::from_secs(30)) },
-            None,
-        ).is_retryable());
-        assert!(!ProviderError::new(ProviderErrorKind::Permanent, None).is_retryable());
-        assert!(!ProviderError::new(ProviderErrorKind::Configuration, None).is_retryable());
-    }
-}
-
-
 /// Unisender Go Web API v1 adapter.
 pub mod unisender_go {
     use super::{EmailMessage, EmailProvider, ProviderError, ProviderErrorKind, SendReceipt};
     use reqwest::{header, redirect::Policy, Client, StatusCode};
     use serde_json::{json, Value};
-    use std::{future::Future, pin::Pin, time::Duration};
+    use std::{
+        future::Future,
+        pin::Pin,
+        time::Duration,
+    };
 
     const DEFAULT_ENDPOINT: &str =
         "https://goapi.unisender.ru/ru/transactional/api/v1/email/send.json";
     const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
     const DUPLICATE_IDEMPOTENCE_CODE: i64 = 1573;
-    const RECIPIENT_TEMPORARY_UNAVAILABLE_DELAY: Duration = Duration::from_secs(3 * 24 * 60 * 60);
+    const RECIPIENT_TEMPORARY_UNAVAILABLE_DELAY: Duration =
+        Duration::from_secs(3 * 24 * 60 * 60);
 
     /// Sends one recipient per API call, matching the hAusWeis delivery unit.
     /// The API key is only sent in X-API-KEY and is never placed in URLs or bodies.
@@ -161,12 +132,7 @@ pub mod unisender_go {
             from_email: impl Into<String>,
             from_name: Option<String>,
         ) -> Result<Self, ProviderError> {
-            Self::with_endpoint(
-                api_key,
-                from_email,
-                from_name,
-                DEFAULT_ENDPOINT,
-            )
+            Self::with_endpoint(api_key, from_email, from_name, DEFAULT_ENDPOINT)
         }
 
         /// Allows the official Unisender Go data-centre endpoints only.
@@ -201,7 +167,7 @@ pub mod unisender_go {
             );
             if parsed.scheme() != "https"
                 || !allowed_host
-                || parsed.username() != ""
+                || !parsed.username().is_empty()
                 || parsed.password().is_some()
                 || parsed.query().is_some()
                 || parsed.fragment().is_some()
@@ -265,8 +231,14 @@ pub mod unisender_go {
             );
             api_message.insert("body".to_owned(), Value::Object(body));
             api_message.insert("subject".to_owned(), json!(message.subject));
-            let sender = if message.from.trim().is_empty() { &self.from_email } else { &message.from };
+
+            let sender = if message.from.trim().is_empty() {
+                &self.from_email
+            } else {
+                &message.from
+            };
             api_message.insert("from_email".to_owned(), json!(sender));
+
             if let Some(name) = message.from_name.as_ref().or(self.from_name.as_ref()) {
                 api_message.insert("from_name".to_owned(), json!(name));
             }
@@ -286,11 +258,12 @@ pub mod unisender_go {
         ) -> Pin<Box<dyn Future<Output = Result<SendReceipt, ProviderError>> + Send + 'a>> {
             Box::pin(async move {
                 let body = self.request_body(message)?;
-                let response = self.client
+                let response = self
+                    .client
                     .post(&self.endpoint)
                     .header(header::ACCEPT, "application/json")
                     .header(header::CONTENT_TYPE, "application/json")
-                    .header("X-API-KEY", &self.api_key)
+                    .header("X-API-KEY", self.api_key.as_str())
                     .json(&body)
                     .send()
                     .await
@@ -300,18 +273,21 @@ pub mod unisender_go {
                         } else {
                             ProviderErrorKind::Configuration
                         };
-                        ProviderError::new(kind, Some("unisender_go_transport_error".to_owned()))
+                        ProviderError::new(
+                            kind,
+                            Some("unisender_go_transport_error".to_owned()),
+                        )
                     })?;
 
                 let status = response.status();
-                let retry_after = response.headers()
+                let retry_after = response
+                    .headers()
                     .get(header::RETRY_AFTER)
                     .and_then(|value| value.to_str().ok())
                     .and_then(|value| value.parse::<u64>().ok())
                     .map(Duration::from_secs);
 
-                // Classify transport-level status codes before parsing the body:
-                // gateways may return non-JSON bodies for 401/429/5xx responses.
+                // Gateways may return non-JSON bodies for 401/429/5xx responses.
                 if status == StatusCode::TOO_MANY_REQUESTS {
                     return Err(ProviderError::new(
                         ProviderErrorKind::RateLimited { retry_after },
@@ -344,23 +320,33 @@ pub mod unisender_go {
                 let api_code = payload.get("code").and_then(Value::as_i64);
 
                 // Unisender rejects a repeated idempotence_key for one minute.
-                // This specific response proves the same delivery key was already
-                // observed by the provider, so acknowledge it instead of resending.
+                // This response acknowledges that the provider has already seen
+                // this delivery key, avoiding another attempt and duplicate email.
                 if api_code == Some(DUPLICATE_IDEMPOTENCE_CODE) {
-                    return Ok(SendReceipt { provider_message_id: None });
+                    return Ok(SendReceipt {
+                        provider_message_id: None,
+                    });
                 }
 
-                if !status.is_success() || payload.get("status").and_then(Value::as_str) != Some("success") {
+                if !status.is_success()
+                    || payload.get("status").and_then(Value::as_str) != Some("success")
+                {
                     return Err(ProviderError::new(
                         ProviderErrorKind::Permanent,
-                        api_code.map(|code| format!("unisender_go_api_{code}"))
+                        api_code
+                            .map(|code| format!("unisender_go_api_{code}"))
                             .or_else(|| Some("unisender_go_request_rejected".to_owned())),
                     ));
                 }
 
-                if let Some(reason) = payload.get("failed_emails")
+                if let Some(reason) = payload
+                    .get("failed_emails")
                     .and_then(Value::as_object)
-                    .and_then(|failed| failed.iter().find(|(email, _)| email.eq_ignore_ascii_case(&message.to)))
+                    .and_then(|failed| {
+                        failed
+                            .iter()
+                            .find(|(email, _)| email.eq_ignore_ascii_case(&message.to))
+                    })
                     .and_then(|(_, reason)| reason.as_str())
                 {
                     let (kind, code) = match reason {
@@ -371,9 +357,14 @@ pub mod unisender_go {
                             "recipient_temporary_unavailable",
                         ),
                         "invalid" => (ProviderErrorKind::Permanent, "recipient_invalid"),
-                        "unsubscribed" => (ProviderErrorKind::Permanent, "recipient_unsubscribed"),
+                        "unsubscribed" => {
+                            (ProviderErrorKind::Permanent, "recipient_unsubscribed")
+                        }
                         "duplicate" => (ProviderErrorKind::Permanent, "recipient_duplicate"),
-                        "permanent_unavailable" => (ProviderErrorKind::Permanent, "recipient_permanently_unavailable"),
+                        "permanent_unavailable" => (
+                            ProviderErrorKind::Permanent,
+                            "recipient_permanently_unavailable",
+                        ),
                         "complained" => (ProviderErrorKind::Permanent, "recipient_complained"),
                         "blocked" => (ProviderErrorKind::Permanent, "recipient_blocked"),
                         _ => (ProviderErrorKind::Permanent, "recipient_rejected"),
@@ -381,14 +372,20 @@ pub mod unisender_go {
                     return Err(ProviderError::new(kind, Some(code.to_owned())));
                 }
 
-                let job_id = payload.get("job_id").and_then(Value::as_str).map(str::to_owned);
-                if job_id.is_none() {
+                let job_id = payload
+                    .get("job_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let Some(job_id) = job_id else {
                     return Err(ProviderError::new(
                         ProviderErrorKind::Transient { retry_after: None },
                         Some("unisender_go_missing_job_id".to_owned()),
                     ));
-                }
-                Ok(SendReceipt { provider_message_id: job_id })
+                };
+
+                Ok(SendReceipt {
+                    provider_message_id: Some(job_id),
+                })
             })
         }
     }
@@ -399,25 +396,43 @@ pub mod unisender_go {
 
         #[test]
         fn only_official_https_data_centres_are_accepted() {
-            assert!(UnisenderGoEmailProvider::with_endpoint(
-                "key", "noreply@example.com", None,
-                "https://go1.unisender.ru/ru/transactional/api/v1/email/send.json",
-            ).is_ok());
-            assert!(UnisenderGoEmailProvider::with_endpoint(
-                "key", "noreply@example.com", None,
-                "http://goapi.unisender.ru/ru/transactional/api/v1/email/send.json",
-            ).is_err());
-            assert!(UnisenderGoEmailProvider::with_endpoint(
-                "key", "noreply@example.com", None,
-                "https://attacker.example/collect",
-            ).is_err());
+            assert!(
+                UnisenderGoEmailProvider::with_endpoint(
+                    "key",
+                    "noreply@example.com",
+                    None,
+                    "https://go1.unisender.ru/ru/transactional/api/v1/email/send.json",
+                )
+                .is_ok()
+            );
+            assert!(
+                UnisenderGoEmailProvider::with_endpoint(
+                    "key",
+                    "noreply@example.com",
+                    None,
+                    "http://goapi.unisender.ru/ru/transactional/api/v1/email/send.json",
+                )
+                .is_err()
+            );
+            assert!(
+                UnisenderGoEmailProvider::with_endpoint(
+                    "key",
+                    "noreply@example.com",
+                    None,
+                    "https://attacker.example/collect",
+                )
+                .is_err()
+            );
         }
 
         #[test]
         fn request_uses_single_recipient_and_provider_idempotence_key() {
             let provider = UnisenderGoEmailProvider::new(
-                "test-api-key", "noreply@example.com", Some("hAusWeis".to_owned()),
-            ).unwrap();
+                "test-api-key",
+                "noreply@example.com",
+                Some("hAusWeis".to_owned()),
+            )
+            .unwrap();
             let message = EmailMessage {
                 idempotency_key: "delivery-123".to_owned(),
                 from: "noreply@example.com".to_owned(),
@@ -427,8 +442,12 @@ pub mod unisender_go {
                 text_body: Some("Verify".to_owned()),
                 html_body: Some("<p>Verify</p>".to_owned()),
             };
+
             let body = provider.request_body(&message).unwrap();
-            assert_eq!(body["message"]["recipients"][0]["email"], "user@example.com");
+            assert_eq!(
+                body["message"]["recipients"][0]["email"],
+                "user@example.com"
+            );
             assert_eq!(body["message"]["from_email"], "noreply@example.com");
             assert_eq!(body["message"]["from_name"], "hAusWeis");
             assert_eq!(body["message"]["idempotence_key"], "delivery-123");
@@ -438,9 +457,9 @@ pub mod unisender_go {
 
         #[test]
         fn rejects_provider_idempotence_keys_longer_than_64_bytes() {
-            let provider = UnisenderGoEmailProvider::new(
-                "test-api-key", "noreply@example.com", None,
-            ).unwrap();
+            let provider =
+                UnisenderGoEmailProvider::new("test-api-key", "noreply@example.com", None)
+                    .unwrap();
             let message = EmailMessage {
                 idempotency_key: "x".repeat(65),
                 from: "noreply@example.com".to_owned(),
@@ -450,10 +469,55 @@ pub mod unisender_go {
                 text_body: Some("Verify".to_owned()),
                 html_body: None,
             };
+
             assert_eq!(
                 provider.request_body(&message).unwrap_err().code.as_deref(),
                 Some("unisender_go_invalid_idempotency_key"),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn unconfigured_provider_fails_closed() {
+        let message = EmailMessage {
+            idempotency_key: "delivery-123".to_owned(),
+            from: "noreply@example.invalid".to_owned(),
+            from_name: None,
+            to: "user@example.invalid".to_owned(),
+            subject: "Verify your email".to_owned(),
+            text_body: Some("Open the verification link".to_owned()),
+            html_body: None,
+        };
+
+        let error = UnconfiguredEmailProvider.send(&message).await.unwrap_err();
+        assert_eq!(error.kind, ProviderErrorKind::NotConfigured);
+        assert!(!error.is_retryable());
+    }
+
+    #[test]
+    fn only_transient_and_rate_limit_errors_are_retryable() {
+        assert!(
+            ProviderError::new(
+                ProviderErrorKind::Transient { retry_after: None },
+                None
+            )
+            .is_retryable()
+        );
+        assert!(
+            ProviderError::new(
+                ProviderErrorKind::RateLimited {
+                    retry_after: Some(Duration::from_secs(30)),
+                },
+                None,
+            )
+            .is_retryable()
+        );
+        assert!(!ProviderError::new(ProviderErrorKind::Permanent, None).is_retryable());
+        assert!(!ProviderError::new(ProviderErrorKind::Configuration, None).is_retryable());
     }
 }
