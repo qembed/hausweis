@@ -6,7 +6,7 @@ Identity owns personal accounts, credentials, email-verification state, access t
 
 The service is exposed through the shared ConnectRPC + Protobuf endpoint:
 
-- `Register`: creates a pending account and queues email verification. The legacy `password` request field is deprecated and ignored.
+- `Register`: creates a pending account and queues email verification. It always returns the same generic `accepted` response and never reveals whether the address is new, pending, or already active. The legacy `password` request field is deprecated and ignored.
 - `VerifyEmail`: accepts the single-use email token and a new password chosen by the mailbox owner, then atomically sets the credential and activates the account.
 - `ResendVerification`: queues a fresh verification email for pending accounts. It always returns the same accepted response, including for unknown/active addresses.
 - `Login`: authenticates an active account and creates a session.
@@ -25,6 +25,8 @@ The service is exposed through the shared ConnectRPC + Protobuf endpoint:
 - Refresh tokens are 256-bit cryptographically random opaque values. Only SHA-256 digests are stored in PostgreSQL.
 - Refresh-token rotation is transactional and scoped to a session family. A family has a fixed 30-day absolute expiry; refreshing does not extend it. A duplicate refresh during the 15-second concurrency grace period returns the same successor refresh token (encrypted at rest on the predecessor row). A later replay revokes only that family, not the user's other devices.
 - Logout revokes the whole family for the supplied refresh token. Password reset revokes every family for the account.
+- Registration is limited to three requests per email per 24 hours and 20 requests per source IP per hour, enforced in the application with keyed fingerprints. Registration always returns the same generic `accepted` response for new, pending, active, malformed, and throttled addresses.
+- Password-reset requests are limited to three per email per hour and 10 per source IP per hour, also enforced in the application with keyed fingerprints. Unknown, active, malformed, and throttled addresses receive the same generic accepted response.
 - Verification resend is limited to one request per five minutes and five requests per 24-hour window per keyed email fingerprint. Unknown and active accounts receive the same generic accepted response.
 - Email-verification tokens expire after 24 hours; password-reset tokens expire after 30 minutes. Only token digests are stored in their token tables.
 - Password reset revokes all refresh sessions. Existing access tokens remain valid until their short expiry.
@@ -75,7 +77,7 @@ With PostgreSQL and Identity running and `protoc` installed:
 bash services/identity-service/tests/identity-smoke.sh
 ```
 
-The test exercises registration, encrypted delivery queue insertion, privacy-preserving verification resend, pending-account login rejection, email activation, refresh rotation with an idempotent concurrent retry, replay isolation between device families, logout, password reset and old/new password behavior.
+The test exercises enumeration-safe registration, application-level registration/reset throttles, encrypted delivery queue insertion, privacy-preserving verification resend, pending-account login rejection, email activation, refresh rotation with an idempotent concurrent retry, replay isolation between device families, logout, password reset and old/new password behavior.
 
 ## Login abuse protection and client IP provenance
 
