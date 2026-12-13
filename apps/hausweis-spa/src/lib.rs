@@ -1,8 +1,8 @@
 //! Test-mode hAusWeis browser SPA shell.
 mod app;
-mod api;
-mod route;
-mod state;
+pub mod api;
+pub mod route;
+pub mod state;
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
