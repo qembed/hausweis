@@ -18,7 +18,7 @@
 | Redaction Authorization, Cookie, секретов и чувствительных payloads | Не подтверждено | Platform / service runtime | Проверка захваченных log events на отсутствие секретов и raw sensitive payloads |
 | Health/readiness с минимальным раскрытием | Есть замечание: CheckReadiness может раскрывать текст ошибки БД | Владельцы сервисов / service runtime | Тест, что SQL error, connection string, адреса и stack trace не попадают в публичный ответ |
 | Public/internal listener isolation и default-deny routing | Не подтверждено полностью; Compose network isolation сама по себе не доказывает границу | Platform / deployment | Deployment tests: internal RPC недоступен снаружи; unknown method не маршрутизируется |
-| Descriptor-driven public RPC allowlist; запрет случайной публикации | Запланировано | Platform / Protobuf tooling | CI проверяет generated manifest, отсутствие internal methods в public routes и fail-closed для неизвестных options |
+| Descriptor-driven public RPC allowlist; запрет случайной публикации | Следующий этап: PR #26 использует явные per-service path lists; Protobuf options и generated manifest ещё не реализованы | Platform / Protobuf tooling | CI проверяет generated manifest, отсутствие internal methods в public routes и fail-closed для неизвестных options |
 | Workload identity для service-to-service | Целевой механизм mTLS; реализация не подтверждена | Platform / service runtime | Negative tests на недоверенную workload identity и разрешённые service-to-service method scopes |
 | Делегирование user context между сервисами | Не определено полностью; forwarding пользовательского JWT без audience restriction недопустим | Identity / platform / владельцы сервисов | Тесты service-specific audience, ограниченных permissions и запрета spoofed actor context |
 | Делегирование в Temporal workflows после expiry пользовательской сессии | Запланировано; нужен подписанный initiator context и delegation ceiling | Workflow platform / владельцы workflows | Тесты подписи initiator, workload identity worker, истечения/ограничения delegation |
@@ -31,7 +31,7 @@
 | Centrifugo authorization и subscription boundaries | Проверить отдельным review | Realtime / domain owners | Negative tests на unauthorized channel subscribe/publish и ограничения client token |
 | Security review при изменении public/internal exposure | Запланировано | Maintainers / security reviewers | CODEOWNERS или обязательная review policy для Protobuf exposure options и edge routing manifest |
 
-## Границы этого реестра
+## Последнее изменение\n\n- PR #26: [security: enforce default-deny ConnectRPC exposure](https://github.com/qembed/hausweis/pull/26). Runtime и NGINX изменены; тесты добавлены, но до получения CI/deployment evidence статусы не считаются закрытыми.\n\n## Границы этого реестра
 
 - Строки со статусом «Проверить» не означают, что проблема подтверждена; это явно обозначенные точки аудита.
 - Наличие инфраструктурного компонента не считается доказательством выполнения security control без негативных тестов.
