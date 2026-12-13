@@ -175,6 +175,7 @@ pub mod unisender_go {
             // Select the workspace crypto backend explicitly. reqwest uses the
             // rustls-no-provider feature so another TLS provider cannot be chosen
             // implicitly when the workspace contains multiple rustls backends.
+            #[allow(deprecated)]
             let _ = rustls::crypto::ring::default_provider().install_default();
 
             let client = Client::builder()
