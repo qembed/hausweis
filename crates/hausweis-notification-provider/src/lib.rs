@@ -60,7 +60,7 @@ impl ProviderError {
 
     pub fn is_retryable(&self) -> bool {
         matches!(
-            self.kind,
+            &self.kind,
             ProviderErrorKind::Transient | ProviderErrorKind::RateLimited { .. }
         )
     }
