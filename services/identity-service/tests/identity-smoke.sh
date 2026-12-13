@@ -76,12 +76,20 @@ VERIFY_TOKEN="ci-verification-token-${GITHUB_RUN_ID:-local}"
 seed_test_token email_verification_tokens "$VERIFY_TOKEN" "$USER_ID" 86400
 rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"${VERIFY_TOKEN}\" password: \"${OWNER_PASSWORD}\"" 200 | grep -q 'verified: true'
 
-echo "5/9 Per-email/IP backoff cannot lock out the account from another IP"
+echo "5/9 Aggregate email and IP spraying throttles do not permanently lock out the account"
 for attempt in $(seq 1 6); do
   rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 401 >/dev/null
 done
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${OWNER_PASSWORD}\"" 401 >/dev/null
+# A different source cannot bypass the short email-wide cooldown immediately.
+sleep 6
 CLIENT_IP="198.51.100.11"
+# Spray many distinct email addresses from one source to exercise the IP-wide counter.
+for attempt in $(seq 1 31); do
+  rpc Login LoginRequest LoginResponse "email: \"spray-${attempt}-${GITHUB_RUN_ID:-local}@example.test\" password: \"${PASSWORD}\"" 401 >/dev/null
+done
+rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${OWNER_PASSWORD}\"" 401 >/dev/null
+CLIENT_IP="198.51.100.12"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${OWNER_PASSWORD}\"" 200 >/tmp/login.txt
 REFRESH_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/login.txt)"
 [[ -n "$REFRESH_TOKEN" ]]

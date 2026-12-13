@@ -40,6 +40,7 @@ services:
     volumes:
       - ../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ../nginx/proxy_params:/etc/nginx/proxy_params:ro
+      - ../nginx/trusted_proxies.conf:/etc/nginx/trusted_proxies.conf:ro
 
   identity-service:
     image: hausweis/identity-service:local

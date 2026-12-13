@@ -76,3 +76,15 @@ bash services/identity-service/tests/identity-smoke.sh
 ```
 
 The test exercises registration, encrypted delivery queue insertion, privacy-preserving verification resend, pending-account login rejection, email activation, refresh rotation with an idempotent concurrent retry, replay isolation between device families, logout, password reset and old/new password behavior.
+
+## Login abuse protection and client IP provenance
+
+Login throttling uses keyed fingerprints only; raw email addresses and IP addresses are not stored in the throttle table. Three dimensions are tracked independently:
+
+- Email: after five failed password checks, apply a short progressive delay (capped at five seconds). This is deliberately a delay, not a long account lock, so a third party cannot permanently deny the mailbox owner access.
+- Source IP: aggregate failures across different email addresses; after 30 failures in the 15-minute window, apply progressive blocking up to 60 seconds.
+- Email + source IP: retain the pair-specific progressive backoff.
+
+IPv6 source addresses are grouped by /64. Successful authentication clears the email and email/IP counters; the IP aggregate remains until its rolling window expires so a successful login cannot erase evidence of spraying against other accounts.
+
+The Identity service requires a single parseable `X-Forwarded-For` address from the gateway and rejects missing or malformed values rather than using a shared `unknown` identity. NGINX rewrites this header to its effective client address. The gateway only accepts forwarded client addresses from proxies listed in `infrastructure/nginx/trusted_proxies.conf`. Add exact source IPs/CIDRs for the actual load balancers or reverse proxies before placing the gateway behind them. Never trust arbitrary client-supplied forwarding headers or broad private address ranges. The default allowlist trusts loopback only.
