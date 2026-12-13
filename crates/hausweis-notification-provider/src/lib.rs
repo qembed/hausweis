@@ -98,7 +98,7 @@ impl EmailProvider for UnconfiguredEmailProvider {
 }
 
 /// Unisender Go Web API v1 adapter.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "unisender-go"))]
 pub mod unisender_go {
     use super::{EmailMessage, EmailProvider, ProviderError, ProviderErrorKind, SendReceipt};
     use reqwest::{header, redirect::Policy, Client, StatusCode};
