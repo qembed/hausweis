@@ -236,10 +236,10 @@ async fn enqueue_notification_delivery(tx: &mut sqlx::Transaction<'_, sqlx::Post
     sqlx::query("SELECT pg_advisory_xact_lock(734829104)")
         .execute(&mut **tx).await.map_err(|e| internal_db_error(e, "notification capacity lock"))?;
     let global_pending: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM identity_notification_deliveries WHERE delivered_at IS NULL AND dead_lettered_at IS NULL AND expires_at > now()"
+        "SELECT count(*) FROM identity_notification_deliveries WHERE submitted_at IS NULL AND dead_lettered_at IS NULL AND expires_at > now()"
     ).fetch_one(&mut **tx).await.map_err(|e| internal_db_error(e, "notification global capacity"))?;
     let account_pending: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM identity_notification_deliveries WHERE user_id=$1 AND delivered_at IS NULL AND dead_lettered_at IS NULL AND expires_at > now()"
+        "SELECT count(*) FROM identity_notification_deliveries WHERE user_id=$1 AND submitted_at IS NULL AND dead_lettered_at IS NULL AND expires_at > now()"
     ).bind(user_id).fetch_one(&mut **tx).await
         .map_err(|e| internal_db_error(e, "notification account capacity"))?;
     if global_pending >= 10_000 || account_pending >= 3 {
