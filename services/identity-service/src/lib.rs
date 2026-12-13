@@ -567,7 +567,7 @@ impl IdentityServiceImpl {
             .execute(&mut *tx).await.map_err(|e| internal_db_error(e, "resend create token"))?;
         // Replacing a verification token makes any older queued verification
         // message stale; discard those pending deliveries in the same transaction.
-        sqlx::query("DELETE FROM identity_notification_deliveries WHERE user_id=$1 AND delivery_type='email_verification' AND delivered_at IS NULL")
+        sqlx::query("DELETE FROM identity_notification_deliveries WHERE user_id=$1 AND delivery_type='email_verification' AND submitted_at IS NULL AND delivered_at IS NULL")
             .bind(user_id).execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "replace pending verification deliveries"))?;
         if enqueue_notification_delivery(&mut tx, "email_verification", user_id, &recipient, &display_name, &token, expires_at).await? {
