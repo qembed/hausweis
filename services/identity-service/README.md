@@ -25,7 +25,7 @@ The service is exposed through the shared ConnectRPC + Protobuf endpoint:
 - Refresh tokens are 256-bit cryptographically random opaque values. Only SHA-256 digests are stored in PostgreSQL.
 - Refresh-token rotation is transactional and scoped to a session family. A family has a fixed 30-day absolute expiry; refreshing does not extend it. A duplicate refresh during the 15-second concurrency grace period returns the same successor refresh token (encrypted at rest on the predecessor row). A later replay revokes only that family, not the user's other devices.
 - Logout revokes the whole family for the supplied refresh token. Password reset revokes every family for the account.
-- Verification resend is limited to one request per five minutes and five requests per 24-hour window per keyed email fingerprint. Unknown and active accounts receive the same generic accepted response.
+- Verification resend is limited to one request per five minutes and five requests per 24-hour window per keyed email fingerprint. It also uses independent application-level email, source-IP and email+IP buckets (20 admitted requests/IP/hour and 3 admitted requests/email+IP/hour); IPv6 sources are grouped by /64. Unknown and active accounts receive the same generic accepted response.
 - Email-verification tokens expire after 24 hours; password-reset tokens expire after 30 minutes. Only token digests are stored in their token tables.
 - Password reset revokes all refresh sessions. Existing access tokens remain valid until their short expiry.
 - Login uses a dummy Argon2id hash for unknown email addresses; it is precomputed at service startup.
@@ -44,7 +44,7 @@ Identity writes these domain event types to `outbox_events`:
 - `identity.account.activated`
 - `identity.password_reset.requested`
 
-The Buffa-generated `IdentityOutboxPayload` contains only the account ID. Verification and password-reset secrets are never written to the domain outbox. They are stored in `identity_notification_deliveries` as AES-256-GCM ciphertext with recipient/template metadata and an expiry. Expired or delivered rows are deleted by a periodic cleanup task. The migration removes legacy secret-bearing notification events from the active outbox.
+The Buffa-generated `IdentityOutboxPayload` contains only the account ID. Verification and password-reset secrets are never written to the domain outbox. They are stored in `identity_notification_deliveries` as AES-256-GCM ciphertext with recipient/template metadata and an expiry. Expired or delivered rows are deleted by a periodic cleanup task. Admission to the encrypted delivery queue is serialized transactionally and capped at 10,000 pending rows globally and 3 pending rows per account; requests rejected by the capacity guard receive the same generic API response, and their newly created token is immediately consumed. A verification resend removes older pending verification deliveries before inserting the replacement, so stale links are not left queued. The migration removes legacy secret-bearing notification events from the active outbox.
 
 **Email delivery is not implemented yet.** The encrypted delivery queue is the protected handoff boundary for the future Notification worker; no worker, SMTP/provider credentials or mail transport have been selected. Until that integration is deployed, verification/reset messages remain queued and are not emailed. CI seeds known one-time tokens directly into the token tables; it no longer reads secrets from the outbox.
 
