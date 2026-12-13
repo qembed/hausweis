@@ -2,7 +2,7 @@ use std::{env, error::Error, sync::Arc};
 
 use connectrpc::Router as ConnectRouter;
 use hausweis_organization_service::{migrate, OrganizationServiceImpl};
-use hausweis_service_runtime::run_with_routes_and_connect;
+use hausweis_service_runtime::run_with_routes_and_connect_method_policies;
 use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
@@ -30,12 +30,14 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let connect_services = ConnectRouter::new()
         .add_service(Arc::new(OrganizationServiceImpl::new(application_pool.clone())));
 
-    run_with_routes_and_connect(
+    run_with_routes_and_connect_method_policies(
         "organization-service",
         application_pool,
         &env::var("HTTP_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into()),
         axum::Router::new(),
         connect_services,
+        &[],
+        &["/hausweis.organization.v1.OrganizationService/CreateOrganization"],
     )
     .await
 }
