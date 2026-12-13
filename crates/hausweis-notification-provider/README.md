@@ -41,7 +41,7 @@ explicitly; arbitrary hosts and non-HTTPS endpoints are rejected.
 The adapter:
 - maps rendered text/HTML, sender identity and the stable delivery key to
   `email/send`;
-- enforces Unisender's 64-byte `idempotence_key` limit;
+- enforces Unisender's 64-character `idempotence_key` limit;
 - maps HTTP 429 and 5xx to retryable errors, auth failures to configuration
   errors, and recipient suppression/invalid-address statuses to permanent errors;
 - treats Unisender API error 1573 (repeated idempotence key) as an acknowledgement
