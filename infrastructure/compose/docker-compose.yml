@@ -52,6 +52,7 @@ services:
       - organization-service
       - access-control-service
       - house-passport-service
+      - notification-worker
     ports:
       - "127.0.0.1:8088:80"
     volumes:
@@ -285,6 +286,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      notification-role-provisioner:
+        condition: service_completed_successfully
     secrets:
       - identity_delivery_encryption_key
       - unisender_go_api_key
@@ -295,6 +298,7 @@ services:
       UNISENDER_GO_FROM_EMAIL: ${UNISENDER_GO_FROM_EMAIL:-no-reply@example.invalid}
       UNISENDER_GO_FROM_NAME: ${UNISENDER_GO_FROM_NAME:-hAusWeis}
       NOTIFICATION_PROVIDER: ${NOTIFICATION_PROVIDER:-disabled}
+      NOTIFICATION_HTTP_ADDR: ${NOTIFICATION_HTTP_ADDR:-0.0.0.0:8081}
       IDENTITY_PUBLIC_BASE_URL: ${IDENTITY_PUBLIC_BASE_URL:-http://localhost:3000}
       IDENTITY_VERIFICATION_PATH: ${IDENTITY_VERIFICATION_PATH:-/verify-email}
       IDENTITY_PASSWORD_RESET_PATH: ${IDENTITY_PASSWORD_RESET_PATH:-/reset-password}
