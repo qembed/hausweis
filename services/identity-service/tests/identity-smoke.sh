@@ -46,13 +46,13 @@ seed_test_token() {
 
 echo "1/9 Register account and safely replace unverified credentials"
 rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\" display_name: \"CI Smoke attacker\"" 200 >/tmp/register.txt
-grep -q 'ACCOUNT_STATUS_PENDING_VERIFICATION' /tmp/register.txt
-USER_ID="$(sed -n 's/^user_id: "\(.*\)"$/\1/p' /tmp/register.txt)"
+grep -q 'accepted: true' /tmp/register.txt
+USER_ID="$(compose exec -T -e "SQL=SELECT id FROM accounts WHERE email_normalized='${EMAIL}'" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
 [[ -n "$USER_ID" ]]
 OLD_VERIFY_TOKEN="ci-old-verification-token-${GITHUB_RUN_ID:-local}"
 seed_test_token email_verification_tokens "$OLD_VERIFY_TOKEN" "$USER_ID" 86400
 rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\" display_name: \"CI Smoke owner\"" 200 >/tmp/register-retry.txt
-grep -q "$USER_ID" /tmp/register-retry.txt
+grep -q 'accepted: true' /tmp/register-retry.txt
 rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"$OLD_VERIFY_TOKEN\"" 400 >/dev/null
 DELIVERY_BYTES="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT octet_length(encrypted_payload) FROM identity_notification_deliveries WHERE delivery_type = '\''email_verification'\'' ORDER BY created_at DESC LIMIT 1"')"
 [[ "$DELIVERY_BYTES" -ge 28 ]]
@@ -76,7 +76,27 @@ VERIFY_TOKEN="ci-verification-token-${GITHUB_RUN_ID:-local}"
 seed_test_token email_verification_tokens "$VERIFY_TOKEN" "$USER_ID" 86400
 rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"${VERIFY_TOKEN}\" password: \"${OWNER_PASSWORD}\"" 200 | grep -q 'verified: true'
 
-echo "5/9 Aggregate email and IP spraying throttles do not permanently lock out the account"
+
+echo "5/11 Register is enumeration-safe and has application-level email/IP limits"
+rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" display_name: \"CI Active Account\"" 200 >/tmp/register-active.txt
+grep -q 'accepted: true' /tmp/register-active.txt
+! grep -Eq 'user_id:|account_status:|created_at:' /tmp/register-active.txt
+LIMIT_EMAIL="register-limit-${GITHUB_RUN_ID:-local}@example.test"
+for attempt in $(seq 1 4); do
+  rpc Register RegisterRequest RegisterResponse "email: \"${LIMIT_EMAIL}\" display_name: \"CI Rate Limit\"" 200 | grep -q 'accepted: true'
+done
+REGISTRATION_DELIVERIES="$(compose exec -T -e "SQL=SELECT count(*) FROM identity_notification_deliveries WHERE delivery_type='email_verification' AND recipient='${LIMIT_EMAIL}'" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
+[[ "$REGISTRATION_DELIVERIES" == "3" ]]
+CLIENT_IP="198.51.100.13"
+for attempt in $(seq 1 21); do
+  rpc Register RegisterRequest RegisterResponse "email: \"register-ip-${attempt}-${GITHUB_RUN_ID:-local}@example.test\" display_name: \"CI IP Limit\"" 200 | grep -q 'accepted: true'
+done
+LAST_IP_EMAIL="register-ip-21-${GITHUB_RUN_ID:-local}@example.test"
+LAST_IP_ACCOUNT="$(compose exec -T -e "SQL=SELECT count(*) FROM accounts WHERE email_normalized='${LAST_IP_EMAIL}'" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
+[[ "$LAST_IP_ACCOUNT" == "0" ]]
+CLIENT_IP="198.51.100.10"
+
+echo "6/11 Aggregate email and IP spraying throttles do not permanently lock out the account"
 for attempt in $(seq 1 6); do
   rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 401 >/dev/null
 done
@@ -100,7 +120,7 @@ rpc RefreshSession RefreshSessionRequest RefreshSessionResponse "refresh_token: 
 RETRY_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/refresh-retry.txt)"
 [[ "$RETRY_TOKEN" == "$ROTATED_TOKEN" ]]
 
-echo "6/9 Replay revokes only the affected device family"
+echo "7/11 Replay revokes only the affected device family"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${OWNER_PASSWORD}\"" 200 >/tmp/login2.txt
 OTHER_DEVICE_TOKEN="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/login2.txt)"
 [[ -n "$OTHER_DEVICE_TOKEN" ]]
@@ -111,16 +131,27 @@ rpc RefreshSession RefreshSessionRequest RefreshSessionResponse "refresh_token: 
 OTHER_DEVICE_ROTATED="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/other-device-refresh.txt)"
 rpc Logout LogoutRequest LogoutResponse "refresh_token: \"${OTHER_DEVICE_ROTATED}\"" 200 | grep -q 'revoked: true'
 
-echo "7/9 Request password reset without account disclosure"
-rpc RequestPasswordReset RequestPasswordResetRequest RequestPasswordResetResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
+echo "8/11 Request password reset is throttled by email and source IP"
+for attempt in $(seq 1 4); do
+  rpc RequestPasswordReset RequestPasswordResetRequest RequestPasswordResetResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
+done
+RESET_DELIVERIES="$(compose exec -T -e "SQL=SELECT count(*) FROM identity_notification_deliveries WHERE delivery_type='password_reset' AND recipient='${EMAIL}'" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
+[[ "$RESET_DELIVERIES" == "3" ]]
+CLIENT_IP="198.51.100.14"
+for attempt in $(seq 1 11); do
+  rpc RequestPasswordReset RequestPasswordResetRequest RequestPasswordResetResponse "email: \"reset-ip-${attempt}-${GITHUB_RUN_ID:-local}@example.test\"" 200 | grep -q 'accepted: true'
+done
+RESET_IP_REQUESTS="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT max(requests) FROM identity_request_limits WHERE scope=4"')"
+[[ "$RESET_IP_REQUESTS" == "10" ]]
+CLIENT_IP="198.51.100.10"
 
-echo "8/9 Reset password using an isolated test token fixture"
+echo "9/11 Reset password using an isolated test token fixture"
 RESET_TOKEN="ci-password-reset-token-${GITHUB_RUN_ID:-local}"
 seed_test_token password_reset_tokens "$RESET_TOKEN" "$USER_ID" 1800
 rpc ResetPassword ResetPasswordRequest ResetPasswordResponse "token: \"${RESET_TOKEN}\" new_password: \"${NEW_PASSWORD}\"" 200 | grep -q 'reset: true'
 
-echo "9/9 Verify replaced and reset passwords"
+echo "10/11 Verify replaced and reset passwords"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\"" 401 >/dev/null
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 200 >/dev/null
 
-echo "Identity lifecycle smoke test passed."
+echo "11/11 Identity lifecycle smoke test passed."
