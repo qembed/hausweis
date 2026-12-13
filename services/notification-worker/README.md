@@ -4,7 +4,7 @@ The Notification Worker is a separately deployable process. It polls Identity's 
 
 ## Configuration
 
-- `NOTIFICATION_PROVIDER=disabled|unisender-go`. The default is `disabled`; this leaves queued deliveries untouched and makes local Compose safe without provider credentials.
+- `NOTIFICATION_PROVIDER=disabled|unisender-go`. The default is `disabled`; this leaves queued deliveries untouched and makes local Compose safe without provider credentials. Compose runs `notification-role-provisioner` before Identity migrations, so the restricted login is also created on existing PostgreSQL volumes.
 - `IDENTITY_NOTIFICATION_DATABASE_URL`: dedicated PostgreSQL login. The role may read delivery rows and update delivery state only; it cannot insert, delete, or access other Identity data.
 - `IDENTITY_DELIVERY_ENCRYPTION_KEY_PATH`: mounted Base64-encoded AES-256-GCM key shared with Identity.
 - `UNISENDER_GO_API_KEY_FILE`: path to the mounted Unisender Go API-key secret. The key is never passed in a command-line argument or logged.
