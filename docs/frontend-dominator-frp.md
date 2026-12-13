@@ -110,12 +110,12 @@ src/
 
 ## 8. Сетевой API и Protobuf
 
-- Browser ↔ Gateway/Realtime использует WebSocket binary frames; текстовые JSON frames и MessagePack не применяются.
-- Все прикладные frames сериализуются из общих `.proto` контрактов; `ClientFrame`/`ServerFrame` содержат message/request/correlation IDs, message type, protocol version и bytes payload.
-- WASM-клиент использует сгенерированные Protobuf-типы из общего каталога `proto/`; wire-модели не дублируются вручную в SPA.
-- WebSocket transport не является gRPC-Web: он сохраняет двунаправленное постоянное соединение, multiplexing и server push.
-- API driver владеет соединением и lifecycle; определяются handshake/auth, heartbeat, reconnect/resume, in-flight request cancellation, payload limits и backpressure.
-- JSON допускается только для внешних интеграций, но не как внутренний wire format.
+- Обычные API-вызовы из браузера идут напрямую в backend services через ConnectRPC over HTTP(S); NGINX выполняет только edge routing и TLS termination.
+- SPA использует сгенерированные Protobuf-типы и ConnectRPC client bindings из общего каталога proto; wire-модели вручную не дублируются.
+- Access token передаётся через ConnectRPC HTTP transport; обработка UNAUTHENTICATED, PERMISSION_DENIED, INVALID_ARGUMENT и сетевых ошибок централизуется в API boundary.
+- WebSocket не используется для обычных RPC. Он остаётся отдельным каналом realtime через Centrifugo; бинарные Protobuf-сообщения определяются realtime-контрактами.
+- API driver владеет async lifecycle, cancellation, timeout и обработкой ошибок; retry допускается только для безопасных/idempotent операций.
+- JSON допускается для внешних интеграций и диагностических представлений, но не как внутренний wire format прикладных сервисов.
 
 ## 9. Testing и Definition of Done
 
@@ -142,3 +142,13 @@ src/
 8. Добавить owned async effects.
 9. Добавить routes и round-trip tests.
 10. Провести review по полному FRP_DOMINATOR_RULES_3.md.
+
+
+## 12. Тестовый SPA-каркас
+
+В репозитории есть отдельный workspace crate apps/hausweis-spa (Rust/WASM + Dominator). Сейчас он намеренно работает в mock-only режиме. UI показывает shell и состояние тестового подключения; State содержит только факты, а отображаемые значения выводятся через signals. CreateOrganization не вызывает backend и не имитирует успешную запись в БД. API boundary обозначает место будущего ConnectRPC клиента. Полноценные экраны начинаются после согласования request/response, auth и error semantics.
+
+~~~bash
+cargo test -p hausweis-spa
+cargo check -p hausweis-spa --target wasm32-unknown-unknown
+~~~
