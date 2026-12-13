@@ -193,7 +193,8 @@ pub async fn run_with_routes_and_connect_method_policies(
     extra_routes: AxumRouter, connect_services: ConnectRouter,
     public_paths: &[&str], protected_paths: &[&str],
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
-    validate_method_policies(public_paths, protected_paths)?;\n    let address: SocketAddr = http_addr.parse()?;
+    validate_method_policies(public_paths, protected_paths)?;
+    let address: SocketAddr = http_addr.parse()?;
     let listener = TcpListener::bind(address).await?;
 
     let extra_routes: AxumRouter<HttpState> = extra_routes.with_state(());
