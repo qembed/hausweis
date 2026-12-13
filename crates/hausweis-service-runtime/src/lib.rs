@@ -127,6 +127,18 @@ fn connect_unauthenticated(message: &str) -> HttpResponse {
     (StatusCode::UNAUTHORIZED, [(axum::http::header::CONTENT_TYPE, "application/json"), (axum::http::HeaderName::from_static("connect-protocol-version"), "1")], axum::Json(body)).into_response()
 }
 
+fn validate_method_policies(public_paths: &[&str], protected_paths: &[&str]) -> Result<(), &'static str> {
+    for path in public_paths.iter().chain(protected_paths.iter()) {
+        if !path.starts_with('/') || path.ends_with('/') || path.contains('*') || path.contains('?') {
+            return Err("RPC method policies must contain exact absolute paths");
+        }
+    }
+    if public_paths.iter().any(|path| protected_paths.contains(path)) {
+        return Err("an RPC method cannot be both public and protected");
+    }
+    Ok(())
+}
+
 fn build_path_sets(public_paths: &[&str], protected_paths: &[&str]) -> (HashSet<String>, HashSet<String>) {
     let mut allowed: HashSet<String> = RUNTIME_METHODS.iter().map(|path| (*path).to_owned()).collect();
     allowed.extend(public_paths.iter().map(|path| (*path).to_owned()));
@@ -181,7 +193,7 @@ pub async fn run_with_routes_and_connect_method_policies(
     extra_routes: AxumRouter, connect_services: ConnectRouter,
     public_paths: &[&str], protected_paths: &[&str],
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
-    let address: SocketAddr = http_addr.parse()?;
+    validate_method_policies(public_paths, protected_paths)?;\n    let address: SocketAddr = http_addr.parse()?;
     let listener = TcpListener::bind(address).await?;
 
     let extra_routes: AxumRouter<HttpState> = extra_routes.with_state(());
@@ -230,6 +242,15 @@ mod tests {
         assert!(!allowed.contains("/hausweis.organization.v1.OrganizationService/CreateOrganization/"));
         assert!(public.contains("/hausweis.identity.v1.IdentityService/Login"));
         assert!(!public.contains("/hausweis.organization.v1.OrganizationService/CreateOrganization"));
+    }
+
+    #[test]
+    fn policy_rejects_overlaps_and_non_exact_paths() {
+        assert!(validate_method_policies(&["/svc/Public"], &["/svc/Protected"]).is_ok());
+        assert!(validate_method_policies(&["/svc/Same"], &["/svc/Same"]).is_err());
+        assert!(validate_method_policies(&["/svc/*"], &[]).is_err());
+        assert!(validate_method_policies(&["/svc/Method/"], &[]).is_err());
+        assert!(validate_method_policies(&["svc/Method"], &[]).is_err());
     }
 
     #[test]
