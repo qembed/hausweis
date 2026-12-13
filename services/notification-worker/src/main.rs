@@ -1,12 +1,12 @@
 use std::{env, error::Error, fs, time::Duration};
 
-use base64::{engine::general_purpose::STANDARD, Engine as _};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use hausweis_notification_provider::{
-    unisender_go::UnisenderGoEmailProvider, EmailMessage, EmailProvider, ProviderError,
-    ProviderErrorKind,
+    EmailMessage, EmailProvider, ProviderError, ProviderErrorKind,
+    unisender_go::UnisenderGoEmailProvider,
 };
 use ring::aead::{self, Aad, LessSafeKey, Nonce, UnboundKey};
-use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
+use sqlx::{FromRow, PgPool, postgres::PgPoolOptions};
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
@@ -84,7 +84,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if !config.public_base_url.starts_with("https://")
         && !config.public_base_url.starts_with("http://localhost")
     {
-        return Err("IDENTITY_PUBLIC_BASE_URL must use HTTPS (HTTP is allowed only for localhost)".into());
+        return Err(
+            "IDENTITY_PUBLIC_BASE_URL must use HTTPS (HTTP is allowed only for localhost)".into(),
+        );
     }
 
     let database_url = required_env("IDENTITY_NOTIFICATION_DATABASE_URL")?;
@@ -295,7 +297,9 @@ async fn handle_provider_error(
 
     let exponent = (attempt_count - 1).clamp(0, 12) as u32;
     let exponential = Duration::from_secs(2u64.saturating_pow(exponent)).min(MAX_BACKOFF);
-    let delay = retry_after.unwrap_or(exponential).max(Duration::from_secs(1));
+    let delay = retry_after
+        .unwrap_or(exponential)
+        .max(Duration::from_secs(1));
     let delay_secs = delay.as_secs().min(i64::MAX as u64) as i64;
     sqlx::query(
         "UPDATE identity_notification_deliveries SET next_attempt_at=now() + ($2::double precision * interval '1 second'), locked_until=NULL, last_error_code=$3 WHERE id=$1",
