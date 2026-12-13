@@ -90,9 +90,9 @@ for attempt in $(seq 1 4); do
   rpc Register RegisterRequest RegisterResponse "email: \"${LIMIT_EMAIL}\" display_name: \"CI Rate Limit\"" 200 | grep -q 'accepted: true'
 done
 echo "Registration email throttle requests completed."
-REGISTRATION_DELIVERIES="$(compose exec -T -e "SQL=SELECT count(*) FROM identity_notification_deliveries WHERE delivery_type='email_verification' AND recipient='${LIMIT_EMAIL}'" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
-echo "Registration deliveries for limited email: $REGISTRATION_DELIVERIES"
-[[ "$REGISTRATION_DELIVERIES" == "3" ]]
+REGISTRATION_TOKENS="$(compose exec -T -e "SQL=SELECT count(*) FROM email_verification_tokens t JOIN accounts a ON a.id=t.user_id WHERE a.email_normalized='${LIMIT_EMAIL}'" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
+echo "Verification tokens issued for limited email: $REGISTRATION_TOKENS"
+[[ "$REGISTRATION_TOKENS" == "3" ]]
 CLIENT_IP="198.51.100.13"
 for attempt in $(seq 1 21); do
   echo "Registration IP throttle attempt ${attempt}"
