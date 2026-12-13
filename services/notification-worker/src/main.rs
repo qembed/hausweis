@@ -79,8 +79,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let from_name = env::var("UNISENDER_GO_FROM_NAME")
         .ok()
         .filter(|value| !value.trim().is_empty());
-    let provider = UnisenderGoEmailProvider::new(api_key.clone(), from_email.clone(), from_name.clone())
-        .map_err(|_| "Unisender Go provider configuration is invalid")?;
+    let provider =
+        UnisenderGoEmailProvider::new(api_key.clone(), from_email.clone(), from_name.clone())
+            .map_err(|_| "Unisender Go provider configuration is invalid")?;
 
     let encryption_key_path = required_env("IDENTITY_DELIVERY_ENCRYPTION_KEY_PATH")?;
     let encoded_key = fs::read_to_string(encryption_key_path)?;
@@ -116,8 +117,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .await?;
     sqlx::query("SELECT 1").execute(&pool).await?;
 
-    let http_addr = env::var("NOTIFICATION_HTTP_ADDR")
-        .unwrap_or_else(|_| "0.0.0.0:8081".to_owned());
+    let http_addr =
+        env::var("NOTIFICATION_HTTP_ADDR").unwrap_or_else(|_| "0.0.0.0:8081".to_owned());
     let listener = TcpListener::bind(&http_addr).await?;
     let webhook_state = Arc::new(WebhookState {
         pool: pool.clone(),
@@ -136,7 +137,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     });
 
-    info!(http_addr, "Notification Worker started with Unisender Go provider and webhook endpoint");
+    info!(
+        http_addr,
+        "Notification Worker started with Unisender Go provider and webhook endpoint"
+    );
     loop {
         match claim_delivery(&pool).await {
             Ok(Some(delivery)) => {
@@ -367,10 +371,7 @@ async fn webhook_probe() -> StatusCode {
     StatusCode::OK
 }
 
-async fn webhook_handler(
-    State(state): State<Arc<WebhookState>>,
-    body: Bytes,
-) -> StatusCode {
+async fn webhook_handler(State(state): State<Arc<WebhookState>>, body: Bytes) -> StatusCode {
     let Some(payload) = authenticate_webhook(&body, &state.api_key) else {
         return StatusCode::UNAUTHORIZED;
     };
@@ -395,7 +396,10 @@ fn authenticate_webhook(body: &[u8], api_key: &str) -> Option<Value> {
     signed_body.extend_from_slice(&body[auth_range.end..]);
 
     let digest = Md5::digest(&signed_body);
-    let expected = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let expected = digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     let supplied = supplied_auth.to_ascii_lowercase();
     if constant_time_eq(supplied.as_bytes(), expected.as_bytes()) {
         Some(payload)
@@ -423,7 +427,9 @@ fn top_level_auth_value_range(body: &[u8]) -> Option<Range<usize>> {
                 let key_start = index;
                 let key_end = json_string_end(body, key_start)?;
                 if depth == 1
-                    && serde_json::from_slice::<String>(&body[key_start..key_end]).ok()?.as_str()
+                    && serde_json::from_slice::<String>(&body[key_start..key_end])
+                        .ok()?
+                        .as_str()
                         == "auth"
                 {
                     let mut value_start = key_end;
@@ -496,8 +502,7 @@ async fn apply_webhook_events(pool: &PgPool, payload: &Value) -> Result<(), sqlx
             continue;
         };
         for event in events {
-            if event.get("event_name").and_then(Value::as_str)
-                != Some("transactional_email_status")
+            if event.get("event_name").and_then(Value::as_str) != Some("transactional_email_status")
             {
                 continue;
             }
@@ -531,9 +536,7 @@ async fn apply_webhook_events(pool: &PgPool, payload: &Value) -> Result<(), sqlx
             let event_at = data
                 .get("event_time")
                 .and_then(Value::as_str)
-                .and_then(|value| {
-                    NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S").ok()
-                })
+                .and_then(|value| NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S").ok())
                 .map(|value| value.and_utc())
                 .unwrap_or_else(Utc::now);
             let delivery_id = data
@@ -603,10 +606,11 @@ mod tests {
             serde_json::to_string(api_key).unwrap()
         );
         let digest = Md5::digest(signed_body.as_bytes());
-        let signature = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-        let callback = format!(
-            r#"{{"auth":"{signature}","events_by_user":[]}}"#
-        );
+        let signature = digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        let callback = format!(r#"{{"auth":"{signature}","events_by_user":[]}}"#);
         assert!(authenticate_webhook(callback.as_bytes(), api_key).is_some());
         assert!(authenticate_webhook(callback.as_bytes(), "wrong-key").is_none());
     }
