@@ -25,14 +25,15 @@ HTTP payloads, authentication, rate-limit headers and response parsing inside
 that adapter. Map provider outcomes to `SendReceipt` or sanitized
 `ProviderError` values.
 
-No provider, endpoint, credential or outbound network request is included yet.
+The Unisender endpoint adapter is included behind the feature flag, but no credentials are
+included and the adapter is not wired into the Notification Worker yet.
 
 
 ## Unisender Go adapter
 
 The crate includes an optional native-only `UnisenderGoEmailProvider` adapter for
-the official Web API v1. Enable the `unisender-go` Cargo feature to compile it;
-it is intentionally unavailable on WASM targets. It sends one recipient per request to
+the official Web API v1. Enable the `unisender-go` Cargo feature to compile it; it is
+intentionally unavailable on WASM targets. It sends one recipient per request to
 `https://goapi.unisender.ru/ru/transactional/api/v1/email/send.json` using
 `X-API-KEY`. Official `go1` and `go2` data-centre endpoints can be selected
 explicitly; arbitrary hosts and non-HTTPS endpoints are rejected.
