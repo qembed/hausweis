@@ -25,5 +25,6 @@
 | [0021](./0021-customer-owned-house-passport.md) | Клиент-человек владеет паспортом; организации — исполнители услуг | Принято |
 | [0022](./0022-house-passport-service.md) | House Passport aggregate, ownership и API | Принято |
 | [0023](./0023-browser-connectrpc-direct.md) | Прямой ConnectRPC-доступ браузера к backend; без отдельного Gateway | Принято |
+| [0024](./0024-edge-and-service-runtime-security.md) | Edge policy и security baseline сервисного runtime | Принято; уточняет ADR-0023 |
 
 Номера ADR стабильны и не переиспользуются. Изменение принятого решения оформляется новым ADR, а не переписыванием истории.
