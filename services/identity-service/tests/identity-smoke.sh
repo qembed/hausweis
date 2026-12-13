@@ -44,19 +44,20 @@ seed_test_token() {
   '
 }
 
-echo "1/9 Register account and safely replace unverified credentials"
+echo "1/9 Register account without disclosing or mutating existing accounts"
 rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\" display_name: \"CI Smoke attacker\"" 200 >/tmp/register.txt
 grep -q 'ACCOUNT_STATUS_PENDING_VERIFICATION' /tmp/register.txt
-USER_ID_SQL="SELECT id FROM accounts WHERE email_normalized=''${EMAIL}''"
+USER_ID_SQL="SELECT id FROM accounts WHERE email_normalized='${EMAIL}'"
 USER_ID="$(compose exec -T -e "SQL=$USER_ID_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -v ON_ERROR_STOP=1 -Atc "$SQL"')"
 [[ -n "$USER_ID" ]]
 OLD_VERIFY_TOKEN="ci-old-verification-token-${GITHUB_RUN_ID:-local}"
 seed_test_token email_verification_tokens "$OLD_VERIFY_TOKEN" "$USER_ID" 86400
-ACTIVE_TOKENS_BEFORE="$(compose exec -T postgres sh -ec "PGPASSWORD=\\"\$IDENTITY_DB_PASSWORD\\" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc \"SELECT count(*) FROM email_verification_tokens WHERE user_id=''${USER_ID}''::uuid AND consumed_at IS NULL\"")"
+ACTIVE_TOKENS_SQL="SELECT count(*) FROM email_verification_tokens WHERE user_id='${USER_ID}'::uuid AND consumed_at IS NULL"
+ACTIVE_TOKENS_BEFORE="$(compose exec -T -e "SQL=$ACTIVE_TOKENS_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
 rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\" display_name: \"CI Smoke owner\"" 200 >/tmp/register-retry.txt
 grep -q 'ACCOUNT_STATUS_PENDING_VERIFICATION' /tmp/register-retry.txt
 ! grep -q '^user_id:' /tmp/register-retry.txt
-ACTIVE_TOKENS_AFTER="$(compose exec -T postgres sh -ec "PGPASSWORD=\\"\$IDENTITY_DB_PASSWORD\\" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc \"SELECT count(*) FROM email_verification_tokens WHERE user_id=''${USER_ID}''::uuid AND consumed_at IS NULL\"")"
+ACTIVE_TOKENS_AFTER="$(compose exec -T -e "SQL=$ACTIVE_TOKENS_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
 [[ "$ACTIVE_TOKENS_BEFORE" == "$ACTIVE_TOKENS_AFTER" ]]
 DISPLAY_NAME_SQL="SELECT display_name FROM accounts WHERE id=''${USER_ID}''::uuid"
 DISPLAY_NAME="$(compose exec -T -e "SQL=$DISPLAY_NAME_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
