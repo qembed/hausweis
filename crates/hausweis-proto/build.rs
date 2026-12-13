@@ -31,10 +31,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let out_dir = PathBuf::from(std::env::var("OUT_DIR")?);
     for entry in fs::read_dir(&out_dir)? {
         let path = entry?.path();
-        let is_identity_connect = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.ends_with("hausweis.identity.v1.identity_service.__connect.rs"));
+        let is_identity_connect =
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| {
+                    name.ends_with("hausweis.identity.v1.identity_service.__connect.rs")
+                });
         if !is_identity_connect {
             continue;
         }
