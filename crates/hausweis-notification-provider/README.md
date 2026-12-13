@@ -46,7 +46,7 @@ The adapter:
 - treats Unisender API error 1573 (repeated idempotence key) as an acknowledgement
   of the previously observed delivery key, preventing a retry from generating a
   duplicate email;
-- never includes the API key or raw provider response body in normalized errors.
+- disables click/open tracking for security-sensitive links (the Unisender account must have this option enabled by support);\n- never includes the API key or raw provider response body in normalized errors.
 
 Configure the API key and verified sender mailbox in the Notification Worker
 secret/configuration layer. Do not put credentials in this crate, source control,
