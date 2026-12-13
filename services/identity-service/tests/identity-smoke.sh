@@ -119,8 +119,14 @@ rpc RefreshSession RefreshSessionRequest RefreshSessionResponse "refresh_token: 
 OTHER_DEVICE_ROTATED="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/other-device-refresh.txt)"
 rpc Logout LogoutRequest LogoutResponse "refresh_token: \"${OTHER_DEVICE_ROTATED}\"" 200 | grep -q 'revoked: true'
 
-echo "7/9 Request password reset without account disclosure"
+echo "7/9 Request password reset without account disclosure or invalidating prior links"
+PRIOR_RESET_TOKEN="ci-prior-password-reset-token-${GITHUB_RUN_ID:-local}"
+seed_test_token password_reset_tokens "$PRIOR_RESET_TOKEN" "$USER_ID" 1800
 rpc RequestPasswordReset RequestPasswordResetRequest RequestPasswordResetResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
+rpc RequestPasswordReset RequestPasswordResetRequest RequestPasswordResetResponse "email: \"unknown-${EMAIL}\"" 200 | grep -q 'accepted: true'
+PRIOR_RESET_SQL="SELECT consumed_at IS NULL FROM password_reset_tokens WHERE token_hash=decode('$(printf '%s' "$PRIOR_RESET_TOKEN" | sha256sum | awk '{print $1}')','hex')"
+PRIOR_RESET_ACTIVE="$(compose exec -T -e "SQL=$PRIOR_RESET_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
+[[ "$PRIOR_RESET_ACTIVE" == "t" ]]
 
 echo "8/9 Reset password using an isolated test token fixture"
 RESET_TOKEN="ci-password-reset-token-${GITHUB_RUN_ID:-local}"
