@@ -59,13 +59,13 @@ grep -q 'ACCOUNT_STATUS_PENDING_VERIFICATION' /tmp/register-retry.txt
 ! grep -q '^user_id:' /tmp/register-retry.txt
 ACTIVE_TOKENS_AFTER="$(compose exec -T -e "SQL=$ACTIVE_TOKENS_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
 [[ "$ACTIVE_TOKENS_BEFORE" == "$ACTIVE_TOKENS_AFTER" ]]
-DISPLAY_NAME_SQL="SELECT display_name FROM accounts WHERE id=''${USER_ID}''::uuid"
+DISPLAY_NAME_SQL="SELECT display_name FROM accounts WHERE id='${USER_ID}'::uuid"
 DISPLAY_NAME="$(compose exec -T -e "SQL=$DISPLAY_NAME_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
 [[ "$DISPLAY_NAME" == "CI Smoke attacker" ]]
 DELIVERY_BYTES="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT octet_length(encrypted_payload) FROM identity_notification_deliveries WHERE delivery_type = '\''email_verification'\'' ORDER BY created_at DESC LIMIT 1"')"
 [[ "$DELIVERY_BYTES" -ge 28 ]]
 
-echo "2/9 Reject login until the replacement email verification is completed"
+echo "2/9 Reject login until the mailbox owner verifies the address"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 401 >/dev/null
 
 echo "3/9 Resend verification refreshes pending-account lifetime without disclosing account existence"
