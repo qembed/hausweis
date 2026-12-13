@@ -1,0 +1,16 @@
+[package]
+name = "hausweis-notification-worker"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+base64.workspace = true
+ring.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+hausweis-notification-provider = { path = "../../crates/hausweis-notification-provider", features = ["unisender-go"] }
