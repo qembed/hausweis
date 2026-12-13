@@ -328,17 +328,6 @@ pub mod unisender_go {
                     });
                 }
 
-                if !status.is_success()
-                    || payload.get("status").and_then(Value::as_str) != Some("success")
-                {
-                    return Err(ProviderError::new(
-                        ProviderErrorKind::Permanent,
-                        api_code
-                            .map(|code| format!("unisender_go_api_{code}"))
-                            .or_else(|| Some("unisender_go_request_rejected".to_owned())),
-                    ));
-                }
-
                 if let Some(reason) = payload
                     .get("failed_emails")
                     .and_then(Value::as_object)
@@ -368,6 +357,17 @@ pub mod unisender_go {
                         _ => (ProviderErrorKind::Permanent, "recipient_rejected"),
                     };
                     return Err(ProviderError::new(kind, Some(code.to_owned())));
+                }
+
+                if !status.is_success()
+                    || payload.get("status").and_then(Value::as_str) != Some("success")
+                {
+                    return Err(ProviderError::new(
+                        ProviderErrorKind::Permanent,
+                        api_code
+                            .map(|code| format!("unisender_go_api_{code}"))
+                            .or_else(|| Some("unisender_go_request_rejected".to_owned())),
+                    ));
                 }
 
                 let job_id = payload
