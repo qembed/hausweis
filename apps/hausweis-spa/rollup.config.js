@@ -2,7 +2,7 @@ import rust from "@wasm-tool/rollup-plugin-rust";
 import copy from "rollup-plugin-copy";
 import serve from "rollup-plugin-serve";
 import livereload from "rollup-plugin-livereload";
-import { terser } from "rollup-plugin-terser";
+import terser from "@rollup/plugin-terser";
 
 const is_watch = !!process.env.ROLLUP_WATCH;
 
