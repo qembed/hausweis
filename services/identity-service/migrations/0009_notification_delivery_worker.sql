@@ -16,7 +16,7 @@ CREATE INDEX identity_notification_deliveries_user_pending_idx
     WHERE submitted_at IS NULL AND dead_lettered_at IS NULL;
 CREATE INDEX identity_notification_deliveries_due_idx
     ON identity_notification_deliveries (next_attempt_at, created_at)
-    WHERE delivered_at IS NULL AND dead_lettered_at IS NULL;
+    WHERE submitted_at IS NULL AND dead_lettered_at IS NULL;
 
 -- This role is created by infrastructure/postgres/init-databases.sh.
 -- It can claim/update queue rows, but cannot create, delete, or read other Identity data.
