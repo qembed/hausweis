@@ -47,7 +47,7 @@ SQL
 
 psql --username "$POSTGRES_USER" --dbname identity_db <<'SQL'
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
-GRANT USAGE ON SCHEMA public TO identity_app;
+GRANT USAGE ON SCHEMA public TO identity_app, identity_notification_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE identity_migrator IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO identity_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE identity_migrator IN SCHEMA public
