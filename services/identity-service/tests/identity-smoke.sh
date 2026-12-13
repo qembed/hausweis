@@ -44,20 +44,28 @@ seed_test_token() {
   '
 }
 
-echo "1/9 Register account and safely replace unverified credentials"
+echo "1/9 Register account without disclosing or mutating existing accounts"
 rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\" display_name: \"CI Smoke attacker\"" 200 >/tmp/register.txt
 grep -q 'ACCOUNT_STATUS_PENDING_VERIFICATION' /tmp/register.txt
-USER_ID="$(sed -n 's/^user_id: "\(.*\)"$/\1/p' /tmp/register.txt)"
+USER_ID_SQL="SELECT id FROM accounts WHERE email_normalized='${EMAIL}'"
+USER_ID="$(compose exec -T -e "SQL=$USER_ID_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -v ON_ERROR_STOP=1 -Atc "$SQL"')"
 [[ -n "$USER_ID" ]]
 OLD_VERIFY_TOKEN="ci-old-verification-token-${GITHUB_RUN_ID:-local}"
 seed_test_token email_verification_tokens "$OLD_VERIFY_TOKEN" "$USER_ID" 86400
+ACTIVE_TOKENS_SQL="SELECT count(*) FROM email_verification_tokens WHERE user_id='${USER_ID}'::uuid AND consumed_at IS NULL"
+ACTIVE_TOKENS_BEFORE="$(compose exec -T -e "SQL=$ACTIVE_TOKENS_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
 rpc Register RegisterRequest RegisterResponse "email: \"${EMAIL}\" password: \"${PASSWORD}\" display_name: \"CI Smoke owner\"" 200 >/tmp/register-retry.txt
-grep -q "$USER_ID" /tmp/register-retry.txt
-rpc VerifyEmail VerifyEmailRequest VerifyEmailResponse "token: \"$OLD_VERIFY_TOKEN\"" 400 >/dev/null
+grep -q 'ACCOUNT_STATUS_PENDING_VERIFICATION' /tmp/register-retry.txt
+! grep -q '^user_id:' /tmp/register-retry.txt
+ACTIVE_TOKENS_AFTER="$(compose exec -T -e "SQL=$ACTIVE_TOKENS_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
+[[ "$ACTIVE_TOKENS_BEFORE" == "$ACTIVE_TOKENS_AFTER" ]]
+DISPLAY_NAME_SQL="SELECT display_name FROM accounts WHERE id='${USER_ID}'::uuid"
+DISPLAY_NAME="$(compose exec -T -e "SQL=$DISPLAY_NAME_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
+[[ "$DISPLAY_NAME" == "CI Smoke attacker" ]]
 DELIVERY_BYTES="$(compose exec -T postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "SELECT octet_length(encrypted_payload) FROM identity_notification_deliveries WHERE delivery_type = '\''email_verification'\'' ORDER BY created_at DESC LIMIT 1"')"
 [[ "$DELIVERY_BYTES" -ge 28 ]]
 
-echo "2/9 Reject login until the replacement email verification is completed"
+echo "2/9 Reject login until the mailbox owner verifies the address"
 rpc Login LoginRequest LoginResponse "email: \"${EMAIL}\" password: \"${NEW_PASSWORD}\"" 401 >/dev/null
 
 echo "3/9 Resend verification refreshes pending-account lifetime without disclosing account existence"
@@ -111,8 +119,14 @@ rpc RefreshSession RefreshSessionRequest RefreshSessionResponse "refresh_token: 
 OTHER_DEVICE_ROTATED="$(sed -n 's/^refresh_token: \"\(.*\)\"$/\1/p' /tmp/other-device-refresh.txt)"
 rpc Logout LogoutRequest LogoutResponse "refresh_token: \"${OTHER_DEVICE_ROTATED}\"" 200 | grep -q 'revoked: true'
 
-echo "7/9 Request password reset without account disclosure"
+echo "7/9 Request password reset without account disclosure or invalidating prior links"
+PRIOR_RESET_TOKEN="ci-prior-password-reset-token-${GITHUB_RUN_ID:-local}"
+seed_test_token password_reset_tokens "$PRIOR_RESET_TOKEN" "$USER_ID" 1800
 rpc RequestPasswordReset RequestPasswordResetRequest RequestPasswordResetResponse "email: \"${EMAIL}\"" 200 | grep -q 'accepted: true'
+rpc RequestPasswordReset RequestPasswordResetRequest RequestPasswordResetResponse "email: \"unknown-${EMAIL}\"" 200 | grep -q 'accepted: true'
+PRIOR_RESET_SQL="SELECT consumed_at IS NULL FROM password_reset_tokens WHERE token_hash=decode('$(printf '%s' "$PRIOR_RESET_TOKEN" | sha256sum | awk '{print $1}')','hex')"
+PRIOR_RESET_ACTIVE="$(compose exec -T -e "SQL=$PRIOR_RESET_SQL" postgres sh -ec 'PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -Atc "$SQL"')"
+[[ "$PRIOR_RESET_ACTIVE" == "t" ]]
 
 echo "8/9 Reset password using an isolated test token fixture"
 RESET_TOKEN="ci-password-reset-token-${GITHUB_RUN_ID:-local}"

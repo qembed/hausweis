@@ -6,7 +6,7 @@ Identity owns personal accounts, credentials, email-verification state, access t
 
 The service is exposed through the shared ConnectRPC + Protobuf endpoint:
 
-- `Register`: creates a pending account and queues email verification. The legacy `password` request field is deprecated and ignored.
+- `Register`: creates a pending account and queues email verification. Existing pending or active accounts are not modified, and every valid request receives the same generic response with no account identifier. The legacy `password` request field is deprecated and ignored.
 - `VerifyEmail`: accepts the single-use email token and a new password chosen by the mailbox owner, then atomically sets the credential and activates the account.
 - `ResendVerification`: queues a fresh verification email for pending accounts. It always returns the same accepted response, including for unknown/active addresses.
 - `Login`: authenticates an active account and creates a session.
@@ -29,7 +29,9 @@ The service is exposed through the shared ConnectRPC + Protobuf endpoint:
 - Email-verification tokens expire after 24 hours; password-reset tokens expire after 30 minutes. Only token digests are stored in their token tables.
 - Password reset revokes all refresh sessions. Existing access tokens remain valid until their short expiry.
 - Login uses a dummy Argon2id hash for unknown email addresses; it is precomputed at service startup.
-- Pending registration stores no user-chosen credential. Re-registering a pending email may update the display name and rotate the verification token, but cannot set or replace the password. The mailbox owner chooses the password in `VerifyEmail`; the token, password hash and account activation are committed atomically. Active accounts cannot be overwritten by registration.
+- Pending registration stores no user-chosen credential. Repeated registration requests never mutate an existing account, rotate verification tokens, or replace its display name. The mailbox owner chooses the password in `VerifyEmail`; the token, password hash and account activation are committed atomically. Active accounts cannot be overwritten by registration.
+- Registration and password-reset requests are independently throttled in the application using keyed HMAC fingerprints for normalized email, source IP, and email+IP. Email receives a short 60-second cooldown only (never a durable lockout); source IP is capped at 20 requests/hour and an email+IP pair at 3 requests/hour per operation. IPv6 source addresses are grouped by /64. These controls do not depend on NGINX.
+- Password-reset requests do not consume earlier outstanding reset tokens. This prevents a third party who knows an address from repeatedly invalidating the mailbox owner's reset link. Reset tokens remain single-use when redeemed and expire after 30 minutes.
 - Pending accounts are deleted 48 hours after their last registration/verification replacement (24-hour verification-token lifetime plus a 24-hour recovery window); dependent tokens and undelivered notifications are removed by foreign-key cascade.
 - Runtime JWT verification is fail-closed. Only health/readiness endpoints and exact RPC paths explicitly allowlisted by Identity are public. The Identity allowlist includes the credential/token-based account lifecycle RPCs and the public JWKS endpoint.
 
