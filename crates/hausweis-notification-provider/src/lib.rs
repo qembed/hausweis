@@ -265,7 +265,8 @@ pub mod unisender_go {
             );
             api_message.insert("body".to_owned(), Value::Object(body));
             api_message.insert("subject".to_owned(), json!(message.subject));
-            api_message.insert("from_email".to_owned(), json!(self.from_email));
+            let sender = if message.from.trim().is_empty() { &self.from_email } else { &message.from };
+            api_message.insert("from_email".to_owned(), json!(sender));
             if let Some(name) = message.from_name.as_ref().or(self.from_name.as_ref()) {
                 api_message.insert("from_name".to_owned(), json!(name));
             }
@@ -308,25 +309,9 @@ pub mod unisender_go {
                     .and_then(|value| value.to_str().ok())
                     .and_then(|value| value.parse::<u64>().ok())
                     .map(Duration::from_secs);
-                let payload: Value = response.json().await.map_err(|_| {
-                    ProviderError::new(
-                        if status.is_server_error() || status == StatusCode::OK {
-                            ProviderErrorKind::Transient { retry_after: None }
-                        } else {
-                            ProviderErrorKind::Permanent
-                        },
-                        Some("unisender_go_invalid_json_response".to_owned()),
-                    )
-                })?;
 
-                let api_code = payload.get("code").and_then(Value::as_i64);
-                // Unisender rejects a repeated idempotence_key for one minute.
-                // This specific response proves the same delivery key was already
-                // observed by the provider, so acknowledge it instead of resending.
-                if api_code == Some(DUPLICATE_IDEMPOTENCE_CODE) {
-                    return Ok(SendReceipt { provider_message_id: None });
-                }
-
+                // Classify transport-level status codes before parsing the body:
+                // gateways may return non-JSON bodies for 401/429/5xx responses.
                 if status == StatusCode::TOO_MANY_REQUESTS {
                     return Err(ProviderError::new(
                         ProviderErrorKind::RateLimited { retry_after },
@@ -336,15 +321,35 @@ pub mod unisender_go {
                 if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
                     return Err(ProviderError::new(
                         ProviderErrorKind::Configuration,
-                        api_code.map(|code| format!("unisender_go_api_{code}")),
+                        Some("unisender_go_authentication_failed".to_owned()),
                     ));
                 }
                 if status.is_server_error() {
                     return Err(ProviderError::new(
                         ProviderErrorKind::Transient { retry_after: None },
-                        api_code.map(|code| format!("unisender_go_api_{code}")),
+                        Some("unisender_go_server_error".to_owned()),
                     ));
                 }
+
+                let payload: Value = response.json().await.map_err(|_| {
+                    ProviderError::new(
+                        if status.is_success() {
+                            ProviderErrorKind::Transient { retry_after: None }
+                        } else {
+                            ProviderErrorKind::Permanent
+                        },
+                        Some("unisender_go_invalid_json_response".to_owned()),
+                    )
+                })?;
+                let api_code = payload.get("code").and_then(Value::as_i64);
+
+                // Unisender rejects a repeated idempotence_key for one minute.
+                // This specific response proves the same delivery key was already
+                // observed by the provider, so acknowledge it instead of resending.
+                if api_code == Some(DUPLICATE_IDEMPOTENCE_CODE) {
+                    return Ok(SendReceipt { provider_message_id: None });
+                }
+
                 if !status.is_success() || payload.get("status").and_then(Value::as_str) != Some("success") {
                     return Err(ProviderError::new(
                         ProviderErrorKind::Permanent,
