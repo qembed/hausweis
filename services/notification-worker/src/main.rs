@@ -8,7 +8,7 @@ use axum::{
     routing::get,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{NaiveDateTime, Utc};
 use hausweis_notification_provider::{
     EmailMessage, EmailProvider, ProviderError, ProviderErrorKind,
     unisender_go::UnisenderGoEmailProvider,
@@ -175,7 +175,7 @@ async fn claim_delivery(pool: &PgPool) -> Result<Option<Delivery>, sqlx::Error> 
     .await?;
 
     sqlx::query(
-        "UPDATE identity_notification_deliveries SET dead_lettered_at=now(), locked_until=NULL, last_error_code='max_attempts_exceeded' WHERE submitted_at IS NULL AND dead_lettered_at IS NULL AND attempt_count >= $1",
+        "UPDATE identity_notification_deliveries SET dead_lettered_at=now(), locked_until=NULL, last_error_code='max_attempts_exceeded' WHERE submitted_at IS NULL AND dead_lettered_at IS NULL AND attempt_count >= $1 AND (locked_until IS NULL OR locked_until < now())",
     )
     .bind(MAX_ATTEMPTS)
     .execute(pool)
@@ -502,8 +502,12 @@ async fn apply_webhook_events(pool: &PgPool, payload: &Value) -> Result<(), sqlx
             continue;
         };
         for event in events {
-            if event.get("event_name").and_then(Value::as_str) != Some("transactional_email_status")
-            {
+            let event_name = event.get("event_name").and_then(Value::as_str);
+            if event_name == Some("transactional_spam_block") {
+                warn!("Unisender Go reported a transactional SMTP spam block");
+                continue;
+            }
+            if event_name != Some("transactional_email_status") {
                 continue;
             }
             let Some(data) = event.get("event_data") else {
@@ -571,7 +575,7 @@ async fn apply_webhook_events(pool: &PgPool, payload: &Value) -> Result<(), sqlx
                 .bind(email)
                 .bind(job_id)
                 .bind(status)
-                .bind(DateTime::<Utc>::from(event_at))
+                .bind(event_at)
                 .bind(delivered_status)
                 .execute(pool)
                 .await?;
