@@ -224,7 +224,7 @@ pub mod unisender_go {
             }
 
             let mut api_message = serde_json::Map::new();
-            api_message.insert("recipients".to_owned(), json!([{ "email": message.to }]));
+            api_message.insert("recipients".to_owned(), json!([{ "email": message.to, "metadata": { "hausweis_delivery_id": message.idempotency_key } }]));
             api_message.insert("body".to_owned(), Value::Object(body));
             api_message.insert("subject".to_owned(), json!(message.subject));
             // Authentication emails contain single-use secrets in links. Do not
