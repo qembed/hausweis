@@ -1,6 +1,8 @@
-use std::{env, error::Error};
+use std::{env, error::Error, sync::Arc};
 
-use hausweis_service_runtime::run;
+use connectrpc::Router as ConnectRouter;
+use hausweis_organization_service::{migrate, OrganizationServiceImpl};
+use hausweis_service_runtime::run_with_routes_and_connect;
 use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
@@ -17,17 +19,23 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .max_connections(2)
         .connect(&env::var("MIGRATOR_DATABASE_URL")?)
         .await?;
-    hausweis_organization_service::migrate(&migration_pool).await?;
+    migrate(&migration_pool).await?;
     migration_pool.close().await;
 
     let application_pool = PgPoolOptions::new()
         .max_connections(10)
         .connect(&env::var("DATABASE_URL")?)
         .await?;
-    run(
+
+    let connect_services = ConnectRouter::new()
+        .add_service(Arc::new(OrganizationServiceImpl::new(application_pool.clone())));
+
+    run_with_routes_and_connect(
         "organization-service",
         application_pool,
         &env::var("HTTP_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into()),
+        axum::Router::new(),
+        connect_services,
     )
     .await
 }

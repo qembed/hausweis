@@ -4,9 +4,15 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+
 [dependencies]
-hausweis-service-runtime = { path = "../../crates/hausweis-service-runtime" }
+buffa.workspace = true
+buffa-types.workspace = true
+connectrpc.workspace = true
+hausweis-auth-context = { path = "../../crates/hausweis-auth-context" }
+hausweis-proto = { path = "../../crates/hausweis-proto" }
 sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+uuid.workspace = true
