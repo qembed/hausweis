@@ -199,7 +199,7 @@ pub mod unisender_go {
         }
 
         fn request_body(&self, message: &EmailMessage) -> Result<Value, ProviderError> {
-            if message.idempotency_key.is_empty() || message.idempotency_key.len() > 64 {
+            if message.idempotency_key.is_empty() || message.idempotency_key.chars().count() > 64 {
                 return Err(ProviderError::new(
                     ProviderErrorKind::Permanent,
                     Some("unisender_go_invalid_idempotency_key".to_owned()),
@@ -450,7 +450,7 @@ pub mod unisender_go {
         }
 
         #[test]
-        fn rejects_provider_idempotence_keys_longer_than_64_bytes() {
+        fn rejects_provider_idempotence_keys_longer_than_64_characters() {
             let provider = UnisenderGoEmailProvider::new("test-api-key", "noreply@example.com", None).unwrap();
             let message = EmailMessage {
                 idempotency_key: "x".repeat(65),
