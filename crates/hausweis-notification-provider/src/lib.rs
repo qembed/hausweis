@@ -145,8 +145,8 @@ pub mod unisender_go {
             from_name: Option<String>,
             endpoint: impl Into<String>,
         ) -> Result<Self, ProviderError> {
-            let api_key = api_key.into();
-            let from_email = from_email.into();
+            let api_key = api_key.into().trim().to_owned();
+            let from_email = from_email.into().trim().to_owned();
             let endpoint = endpoint.into();
 
             if api_key.trim().is_empty() || from_email.trim().is_empty() {
@@ -172,6 +172,8 @@ pub mod unisender_go {
                 || parsed.password().is_some()
                 || parsed.query().is_some()
                 || parsed.fragment().is_some()
+                || parsed.port_or_known_default() != Some(443)
+                || parsed.path() != "/ru/transactional/api/v1/email/send.json"
             {
                 return Err(ProviderError::new(
                     ProviderErrorKind::Configuration,
