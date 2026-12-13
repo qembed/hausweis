@@ -382,7 +382,7 @@ pub mod unisender_go {
                 };
 
                 Ok(SendReceipt {
-                    provider_message_id: Some(job_id),
+                    provider_reference: Some(job_id),
                 })
             })
         }
