@@ -21,6 +21,7 @@ jobs:
       platform: ${{ steps.filter.outputs.platform }}
       passport: ${{ steps.filter.outputs.passport }}
       passport_service: ${{ steps.filter.outputs.passport_service }}
+      notification_provider: ${{ steps.filter.outputs.notification_provider }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,13 +52,15 @@ jobs:
               - 'crates/hausweis-proto/build.rs'
               - 'crates/hausweis-proto/Cargo.toml'
               - 'crates/hausweis-proto/src/**'
+            notification_provider:
+              - 'crates/hausweis-notification-provider/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
             platform:
               - 'crates/hausweis-auth-context/**'
               - 'crates/hausweis-rpc/**'
               - 'services/organization-service/**'
               - 'services/access-control-service/**'
-              - 'crates/hausweis-notification-provider/**'
-              - 'Cargo.lock'
               - 'services/workflow-worker/**'
               - 'services/service-template/**'
               - 'proto/hausweis/events/**'
@@ -94,16 +97,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y protobuf-compiler libprotobuf-dev pkg-config
       - run: cargo check -p hausweis-proto --target wasm32-unknown-unknown
-      - run: cargo check -p hausweis-notification-provider --features unisender-go
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo clippy -p hausweis-notification-provider --all-targets --features unisender-go -- -D warnings
       - run: cargo test --workspace
+  notification-provider:
+    needs: changes
+    if: needs.changes.outputs.notification_provider == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --package hausweis-notification-provider -- --check
+      - run: cargo check -p hausweis-notification-provider --features unisender-go
+      - run: cargo clippy -p hausweis-notification-provider --all-targets --features unisender-go -- -D warnings
       - run: cargo test -p hausweis-notification-provider --features unisender-go
-      - name: Preserve resolved workspace lockfile
+      - name: Preserve resolved notification lockfile
         uses: actions/upload-artifact@v4
         with:
-          name: workspace-cargo-lockfile
+          name: notification-cargo-lockfile
           path: Cargo.lock
           if-no-files-found: error
 
