@@ -38,9 +38,11 @@ message RegisterRequest {
 }
 
 message RegisterResponse {
-  string user_id = 1;
-  AccountStatus account_status = 2;
-  google.protobuf.Timestamp created_at = 3;
+  // Always true for syntactically valid RPC requests; does not reveal account state.
+  bool accepted = 4;
+  string user_id = 1 [deprecated = true];
+  AccountStatus account_status = 2 [deprecated = true];
+  google.protobuf.Timestamp created_at = 3 [deprecated = true];
 }
 
 message LoginRequest {
