@@ -6,8 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+axum.workspace = true
 buffa.workspace = true
 buffa-types.workspace = true
+chrono.workspace = true
 connectrpc.workspace = true
 hausweis-auth-context = { path = "../../crates/hausweis-auth-context" }
 hausweis-proto = { path = "../../crates/hausweis-proto" }

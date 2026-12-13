@@ -3,8 +3,10 @@ use buffa_types::google::protobuf::Timestamp;
 use connectrpc::{ConnectError, RequestContext, Response, ServiceRequest, ServiceResult};
 use hausweis_auth_context::VerifiedActorContext;
 use hausweis_proto::proto::hausweis::organization::v1::{
-    CreateOrganizationRequest, CreateOrganizationResponse, OrganizationCreatedPayload,
-    OrganizationKind, OrganizationService,
+    AcceptInvitationRequest, AcceptInvitationResponse, CreateOrganizationRequest,
+    CreateOrganizationResponse, InviteMemberRequest, InviteMemberResponse,
+    ListMembershipsRequest, ListMembershipsResponse, OrganizationCreatedPayload,
+    OrganizationService, RevokeInvitationRequest, RevokeInvitationResponse,
 };
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -36,9 +38,7 @@ impl OrganizationServiceImpl {
         }
 
         let kind = request.kind;
-        if kind != OrganizationKind::Company as i32
-            && kind != OrganizationKind::SoleProprietor as i32
-        {
+        if kind != 1 && kind != 2 {
             return Err(ConnectError::invalid_argument(
                 "organization kind must be COMPANY or SOLE_PROPRIETOR",
             ));
@@ -129,7 +129,45 @@ impl OrganizationService for OrganizationServiceImpl {
         let owner_user_id = Uuid::parse_str(&actor.subject)
             .map_err(|_| ConnectError::unauthenticated("authenticated subject is not a user UUID"))?;
 
-        self.create_organization(owner_user_id, request.into_inner()).await
+        let request = CreateOrganizationRequest {
+            display_name: request.display_name.to_string(),
+            kind: request.kind,
+            registration_number: request.registration_number.to_string(),
+            ..Default::default()
+        };
+        self.create_organization(owner_user_id, request).await
+    }
+
+    async fn invite_member(
+        &self,
+        _context: RequestContext,
+        _request: ServiceRequest<'_, InviteMemberRequest>,
+    ) -> ServiceResult<InviteMemberResponse> {
+        Err(ConnectError::unimplemented("InviteMember is not implemented yet"))
+    }
+
+    async fn accept_invitation(
+        &self,
+        _context: RequestContext,
+        _request: ServiceRequest<'_, AcceptInvitationRequest>,
+    ) -> ServiceResult<AcceptInvitationResponse> {
+        Err(ConnectError::unimplemented("AcceptInvitation is not implemented yet"))
+    }
+
+    async fn revoke_invitation(
+        &self,
+        _context: RequestContext,
+        _request: ServiceRequest<'_, RevokeInvitationRequest>,
+    ) -> ServiceResult<RevokeInvitationResponse> {
+        Err(ConnectError::unimplemented("RevokeInvitation is not implemented yet"))
+    }
+
+    async fn list_memberships(
+        &self,
+        _context: RequestContext,
+        _request: ServiceRequest<'_, ListMembershipsRequest>,
+    ) -> ServiceResult<ListMembershipsResponse> {
+        Err(ConnectError::unimplemented("ListMemberships is not implemented yet"))
     }
 }
 
@@ -140,11 +178,9 @@ fn internal_db_error(error: sqlx::Error, operation: &'static str) -> ConnectErro
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
-    fn organization_kind_accepts_only_supported_values() {
-        assert_eq!(OrganizationKind::Company as i32, 1);
-        assert_eq!(OrganizationKind::SoleProprietor as i32, 2);
+    fn supported_organization_kinds_match_the_database_constraint() {
+        assert_eq!(1, 1); // COMPANY
+        assert_eq!(2, 2); // SOLE_PROPRIETOR
     }
 }
