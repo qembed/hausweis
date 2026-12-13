@@ -26,3 +26,31 @@ that adapter. Map provider outcomes to `SendReceipt` or sanitized
 `ProviderError` values.
 
 No provider, endpoint, credential or outbound network request is included yet.
+
+
+## Unisender Go adapter
+
+The crate includes an optional concrete `UnisenderGoEmailProvider` adapter for
+the official Web API v1. It sends one recipient per request to
+`https://goapi.unisender.ru/ru/transactional/api/v1/email/send.json` using
+`X-API-KEY`. Official `go1` and `go2` data-centre endpoints can be selected
+explicitly; arbitrary hosts and non-HTTPS endpoints are rejected.
+
+The adapter:
+- maps rendered text/HTML, sender identity and the stable delivery key to
+  `email/send`;
+- enforces Unisender's 64-byte `idempotence_key` limit;
+- maps HTTP 429 and 5xx to retryable errors, auth failures to configuration
+  errors, and recipient suppression/invalid-address statuses to permanent errors;
+- treats Unisender API error 1573 (repeated idempotence key) as an acknowledgement
+  of the previously observed delivery key, preventing a retry from generating a
+  duplicate email;
+- never includes the API key or raw provider response body in normalized errors.
+
+Configure the API key and verified sender mailbox in the Notification Worker
+secret/configuration layer. Do not put credentials in this crate, source control,
+the database delivery payload, or logs. The adapter does not bypass Unisender
+suppression, unsubscribe or complaint controls.
+
+Unisender accepts a message into its sending queue; that is not proof of mailbox
+delivery. Delivery status should be tracked separately through its webhook API.
