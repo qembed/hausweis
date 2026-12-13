@@ -13,7 +13,7 @@ use hausweis_proto::proto::hausweis::identity::v1::{
     ResetPasswordResponse, VerifyEmailRequest, VerifyEmailResponse,
 };
 use ring::{digest::{digest, SHA256}, rand::{SecureRandom, SystemRandom}, signature::{Ed25519KeyPair, KeyPair}};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 const ACCESS_TOKEN_TTL_SECS: u64 = 900;
@@ -83,6 +83,61 @@ fn canonical_client_ip(raw: &str) -> Option<String> {
             )
         }
     })
+}
+
+fn client_ip_from_context(ctx: &RequestContext) -> Result<String, ConnectError> {
+    let raw_ip = ctx.header("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.contains(',') && value.len() <= 64)
+        .ok_or_else(|| ConnectError::unavailable("client IP could not be established"))?;
+    canonical_client_ip(raw_ip)
+        .ok_or_else(|| ConnectError::unavailable("client IP could not be established"))
+}
+
+async fn consume_request_limit(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: i16,
+    fingerprint: &[u8],
+    max_requests: i32,
+    window_seconds: i32,
+) -> Result<bool, ConnectError> {
+    let permitted: Option<i32> = sqlx::query_scalar(
+        "INSERT INTO identity_request_limits (scope,fingerprint,requests,window_started_at)
+         VALUES ($1,$2,1,now())
+         ON CONFLICT (scope,fingerprint) DO UPDATE SET
+           requests = CASE
+             WHEN identity_request_limits.window_started_at <= now() - make_interval(secs => $3)
+             THEN 1 ELSE identity_request_limits.requests + 1 END,
+           window_started_at = CASE
+             WHEN identity_request_limits.window_started_at <= now() - make_interval(secs => $3)
+             THEN now() ELSE identity_request_limits.window_started_at END
+         WHERE identity_request_limits.window_started_at <= now() - make_interval(secs => $3)
+            OR identity_request_limits.requests < $4
+         RETURNING requests"
+    )
+    .bind(scope)
+    .bind(fingerprint)
+    .bind(window_seconds)
+    .bind(max_requests)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| internal_db_error(e, "request rate limit"))?;
+    Ok(permitted.is_some())
+}
+
+async fn prune_request_limits(tx: &mut Transaction<'_, Postgres>) -> Result<(), ConnectError> {
+    sqlx::query(
+        "DELETE FROM identity_request_limits
+         WHERE ctid IN (
+           SELECT ctid FROM identity_request_limits
+           WHERE window_started_at < now() - interval '48 hours'
+           ORDER BY window_started_at LIMIT 100
+         )"
+    )
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| internal_db_error(e, "request rate limit cleanup"))?;
+    Ok(())
 }
 
 fn validate_email(email: &str) -> bool {
@@ -260,17 +315,29 @@ impl IdentityServiceImpl {
         Self { pool, argon2_slots: Arc::new(tokio::sync::Semaphore::new(limit)) }
     }
 
-    async fn register(&self, email: String, display_name: String) -> ServiceResult<RegisterResponse> {
+    async fn register(&self, email: String, display_name: String, client_ip: String) -> ServiceResult<RegisterResponse> {
         let email = email.trim().to_lowercase();
         let display_name = display_name.trim().to_owned();
-        if !validate_email(&email) { return Err(ConnectError::invalid_argument("valid email is required")); }
-        if display_name.is_empty() || display_name.len() > 120 { return Err(ConnectError::invalid_argument("display name must be between 1 and 120 bytes")); }
+        // Registration is deliberately enumeration-safe: malformed addresses are
+        // acknowledged generically, and account state never appears in the response.
+        if !validate_email(&email) || display_name.is_empty() || display_name.len() > 120 {
+            return Response::ok(RegisterResponse { accepted: true, ..Default::default() });
+        }
+        let email_fingerprint = rate_limit_fingerprint(b"hausweis-register-email-v1", &email)?;
+        let ip_fingerprint = rate_limit_fingerprint(b"hausweis-register-ip-v1", &client_ip)?;
         // A pending account has no user-chosen credential. The mailbox owner
         // chooses the password only after proving control of the email address.
         let password_hash = dummy_password_hash().to_owned();
-        let verification_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
         let proposed_user_id = Uuid::new_v4();
         let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "register begin"))?;
+        prune_request_limits(&mut tx).await?;
+        let email_allowed = consume_request_limit(&mut tx, 1, &email_fingerprint, 3, 86_400).await?;
+        let ip_allowed = consume_request_limit(&mut tx, 2, &ip_fingerprint, 20, 3_600).await?;
+        if !email_allowed || !ip_allowed {
+            tx.commit().await.map_err(|e| internal_db_error(e, "register throttled commit"))?;
+            return Response::ok(RegisterResponse { accepted: true, ..Default::default() });
+        }
+        let verification_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
         let inserted: Option<Uuid> = sqlx::query_scalar("INSERT INTO accounts (id,email,email_normalized,password_hash,display_name,status) VALUES ($1,$2,$2,$3,$4,1) ON CONFLICT (email_normalized) DO NOTHING RETURNING id")
             .bind(proposed_user_id).bind(&email).bind(&password_hash).bind(&display_name).fetch_optional(&mut *tx).await
             .map_err(|e| internal_db_error(e, "register account"))?;
@@ -281,7 +348,10 @@ impl IdentityServiceImpl {
                 .bind(&email).fetch_optional(&mut *tx).await.map_err(|e| internal_db_error(e, "register existing account lookup"))?
                 .ok_or_else(|| ConnectError::internal("account conflict could not be resolved"))?;
             let status: i16 = existing.try_get("status").map_err(|e| internal_db_error(e, "register existing account status"))?;
-            if status != 1 { return Err(ConnectError::already_exists("an account with this email already exists")); }
+            if status != 1 {
+                tx.commit().await.map_err(|e| internal_db_error(e, "register existing account commit"))?;
+                return Response::ok(RegisterResponse { accepted: true, ..Default::default() });
+            }
             let id: Uuid = existing.try_get("id").map_err(|e| internal_db_error(e, "register existing account id"))?;
             let created_at: i64 = existing.try_get("created_at").map_err(|e| internal_db_error(e, "register existing account creation time"))?;
             sqlx::query("UPDATE accounts SET display_name=$2,updated_at=now() WHERE id=$1 AND status=1")
@@ -299,7 +369,8 @@ impl IdentityServiceImpl {
         enqueue_outbox(&mut tx, "identity.email_verification.requested", outbox_payload(&user_id.to_string())).await?;
         enqueue_notification_delivery(&mut tx, "email_verification", user_id, &email, &display_name, &verification_token, expires_at).await?;
         tx.commit().await.map_err(|e| internal_db_error(e, "register commit"))?;
-        Response::ok(RegisterResponse { user_id: user_id.to_string(), account_status: AccountStatus::ACCOUNT_STATUS_PENDING_VERIFICATION.into(), created_at: Some(Timestamp::from_unix_secs(created_at as i64)).into(), ..Default::default() })
+        let _ = (user_id, created_at); // Internal values are never exposed by Register.
+        Response::ok(RegisterResponse { accepted: true, ..Default::default() })
     }
 
     async fn login(&self, email: String, password: String, client_ip: String) -> ServiceResult<LoginResponse> {
@@ -543,20 +614,29 @@ impl IdentityServiceImpl {
         Response::ok(VerifyEmailResponse { verified:true, ..Default::default() })
     }
 
-    async fn request_password_reset(&self, email: String) -> ServiceResult<RequestPasswordResetResponse> {
+    async fn request_password_reset(&self, email: String, client_ip: String) -> ServiceResult<RequestPasswordResetResponse> {
         let normalized = email.trim().to_lowercase();
         if !validate_email(&normalized) {
             return Response::ok(RequestPasswordResetResponse { accepted: true, ..Default::default() });
         }
-        let row = sqlx::query("SELECT id,email,display_name FROM accounts WHERE email_normalized=$1 AND status=2")
-            .bind(&normalized).fetch_optional(&self.pool).await.map_err(|e| internal_db_error(e, "password reset lookup"))?;
+        let email_fingerprint = rate_limit_fingerprint(b"hausweis-reset-email-v1", &normalized)?;
+        let ip_fingerprint = rate_limit_fingerprint(b"hausweis-reset-ip-v1", &client_ip)?;
+        let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "password reset begin"))?;
+        prune_request_limits(&mut tx).await?;
+        let email_allowed = consume_request_limit(&mut tx, 3, &email_fingerprint, 3, 3_600).await?;
+        let ip_allowed = consume_request_limit(&mut tx, 4, &ip_fingerprint, 10, 3_600).await?;
+        if !email_allowed || !ip_allowed {
+            tx.commit().await.map_err(|e| internal_db_error(e, "password reset throttled commit"))?;
+            return Response::ok(RequestPasswordResetResponse { accepted: true, ..Default::default() });
+        }
+        let row = sqlx::query("SELECT id,email,display_name FROM accounts WHERE email_normalized=$1 AND status=2 FOR UPDATE")
+            .bind(&normalized).fetch_optional(&mut *tx).await.map_err(|e| internal_db_error(e, "password reset lookup"))?;
         if let Some(row) = row {
             let user_id: Uuid = row.try_get("id").map_err(|e| internal_db_error(e, "password reset user id"))?;
             let recipient: String = row.try_get("email").map_err(|e| internal_db_error(e, "password reset email"))?;
             let display_name: String = row.try_get("display_name").map_err(|e| internal_db_error(e, "password reset display name"))?;
             let token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
             let expires_at = now_unix() + RESET_TOKEN_TTL_MINUTES as u64 * 60;
-            let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "password reset begin"))?;
             sqlx::query("UPDATE password_reset_tokens SET consumed_at=now() WHERE user_id=$1 AND consumed_at IS NULL").bind(user_id).execute(&mut *tx).await
                 .map_err(|e| internal_db_error(e, "password reset invalidate prior"))?;
             sqlx::query("INSERT INTO password_reset_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,now() + interval '30 minutes')")
@@ -564,8 +644,8 @@ impl IdentityServiceImpl {
                 .map_err(|e| internal_db_error(e, "password reset token"))?;
             enqueue_outbox(&mut tx, "identity.password_reset.requested", outbox_payload(&user_id.to_string())).await?;
             enqueue_notification_delivery(&mut tx, "password_reset", user_id, &recipient, &display_name, &token, expires_at).await?;
-            tx.commit().await.map_err(|e| internal_db_error(e, "password reset commit"))?;
         }
+        tx.commit().await.map_err(|e| internal_db_error(e, "password reset commit"))?;
         Response::ok(RequestPasswordResetResponse { accepted: true, ..Default::default() })
     }
 
@@ -598,18 +678,12 @@ impl IdentityServiceImpl {
 
 #[allow(refining_impl_trait)]
 impl IdentityService for IdentityServiceImpl {
-    async fn register(&self, _ctx: RequestContext, request: ServiceRequest<'_, RegisterRequest>) -> ServiceResult<RegisterResponse> {
-        self.register(request.email.to_string(), request.display_name.to_string()).await
+    async fn register(&self, ctx: RequestContext, request: ServiceRequest<'_, RegisterRequest>) -> ServiceResult<RegisterResponse> {
+        let client_ip = client_ip_from_context(&ctx)?;
+        self.register(request.email.to_string(), request.display_name.to_string(), client_ip).await
     }
     async fn login(&self, ctx: RequestContext, request: ServiceRequest<'_, LoginRequest>) -> ServiceResult<LoginResponse> {
-        // The gateway overwrites this header after applying its explicit trusted-proxy
-        // allowlist. Reject missing or malformed values rather than sharing an "unknown" bucket.
-        let raw_ip = ctx.header("x-forwarded-for")
-            .and_then(|value| value.to_str().ok())
-            .filter(|value| !value.contains(',') && value.len() <= 64)
-            .ok_or_else(|| ConnectError::unavailable("client IP could not be established"))?;
-        let client_ip = canonical_client_ip(raw_ip)
-            .ok_or_else(|| ConnectError::unavailable("client IP could not be established"))?;
+        let client_ip = client_ip_from_context(&ctx)?;
         self.login(request.email.to_string(), request.password.to_string(), client_ip).await
     }
     async fn refresh_session(&self, _ctx: RequestContext, request: ServiceRequest<'_, RefreshSessionRequest>) -> ServiceResult<RefreshSessionResponse> {
@@ -624,8 +698,9 @@ impl IdentityService for IdentityServiceImpl {
     async fn verify_email(&self, _ctx: RequestContext, request: ServiceRequest<'_, VerifyEmailRequest>) -> ServiceResult<VerifyEmailResponse> {
         self.verify_email(request.token.to_string(), request.password.to_string()).await
     }
-    async fn request_password_reset(&self, _ctx: RequestContext, request: ServiceRequest<'_, RequestPasswordResetRequest>) -> ServiceResult<RequestPasswordResetResponse> {
-        self.request_password_reset(request.email.to_string()).await
+    async fn request_password_reset(&self, ctx: RequestContext, request: ServiceRequest<'_, RequestPasswordResetRequest>) -> ServiceResult<RequestPasswordResetResponse> {
+        let client_ip = client_ip_from_context(&ctx)?;
+        self.request_password_reset(request.email.to_string(), client_ip).await
     }
     async fn reset_password(&self, _ctx: RequestContext, request: ServiceRequest<'_, ResetPasswordRequest>) -> ServiceResult<ResetPasswordResponse> {
         self.reset_password(request.token.to_string(), request.new_password.to_string()).await
