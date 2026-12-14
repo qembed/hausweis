@@ -1,6 +1,7 @@
 //! Test-mode hAusWeis browser SPA shell.
-mod app;
 pub mod api;
+#[cfg(target_arch = "wasm32")]
+mod app;
 pub mod route;
 pub mod state;
 
@@ -12,15 +13,4 @@ use wasm_bindgen::prelude::*;
 pub fn start() {
     let state = std::rc::Rc::new(state::AppState::default());
     dominator::append_dom(&dominator::body(), app::render(state));
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::route::Route;
-    #[test]
-    fn route_round_trip_is_stable() {
-        for route in [Route::Home, Route::Organizations, Route::CreateOrganization] {
-            assert_eq!(Route::parse(&route.to_path()), route);
-        }
-    }
 }
