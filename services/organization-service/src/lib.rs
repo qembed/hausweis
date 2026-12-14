@@ -105,13 +105,15 @@ impl OrganizationServiceImpl {
 
         Response::ok(CreateOrganizationResponse {
             organization_id: organization_id.to_string(),
-            created_at: Some(Timestamp::from_unix_secs(created_at.timestamp())),
+            created_at: Some(Timestamp::from_unix_secs(created_at.timestamp())).into(),
             ..Default::default()
         })
     }
 }
 
-fn organization_kind_db_value(kind: buffa::EnumValue<OrganizationKind>) -> Result<i16, ConnectError> {
+fn organization_kind_db_value(
+    kind: buffa::EnumValue<OrganizationKind>,
+) -> Result<i16, ConnectError> {
     match kind.to_i32() {
         1 => Ok(1), // COMPANY
         2 => Ok(2), // SOLE_PROPRIETOR
@@ -191,11 +193,15 @@ mod tests {
     #[test]
     fn supported_organization_kinds_match_the_database_constraint() {
         assert_eq!(
-            organization_kind_db_value(EnumValue::from(OrganizationKind::ORGANIZATION_KIND_COMPANY)),
+            organization_kind_db_value(EnumValue::from(
+                OrganizationKind::ORGANIZATION_KIND_COMPANY,
+            )),
             Ok(1),
         );
         assert_eq!(
-            organization_kind_db_value(EnumValue::from(OrganizationKind::ORGANIZATION_KIND_SOLE_PROPRIETOR)),
+            organization_kind_db_value(EnumValue::from(
+                OrganizationKind::ORGANIZATION_KIND_SOLE_PROPRIETOR,
+            )),
             Ok(2),
         );
         assert!(organization_kind_db_value(EnumValue::from(0)).is_err());
