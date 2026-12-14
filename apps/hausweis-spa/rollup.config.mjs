@@ -13,12 +13,14 @@ export default {
     output: {
         dir: "dist/js",
         format: "iife",
-        sourcemap: true,
+        // Production source maps не включаем (docs/frontend/spa-foundation.md, §11).
+        sourcemap: is_watch,
     },
     plugins: [
-        rust({
-            serverPath: "js/",
-        }),
+        // URL .wasm считается относительно <script src="/js/index.js">
+        // (document.currentScript), поэтому вложенные маршруты вроде
+        // /organizations/42 работают без отдельной настройки пути.
+        rust(),
 
         copy({
             targets: [
@@ -31,6 +33,8 @@ export default {
         is_watch && serve({
             contentBase: "dist",
             open: true,
+            // SPA fallback: прямое открытие любого маршрута отдаёт index.html.
+            historyApiFallback: true,
         }),
 
         is_watch && livereload("dist"),
