@@ -192,18 +192,18 @@ mod tests {
 
     #[test]
     fn supported_organization_kinds_match_the_database_constraint() {
-        assert_eq!(
+        assert!(matches!(
             organization_kind_db_value(EnumValue::from(
                 OrganizationKind::ORGANIZATION_KIND_COMPANY,
             )),
             Ok(1),
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             organization_kind_db_value(EnumValue::from(
                 OrganizationKind::ORGANIZATION_KIND_SOLE_PROPRIETOR,
             )),
             Ok(2),
-        );
+        ));
         assert!(organization_kind_db_value(EnumValue::from(0)).is_err());
         assert!(organization_kind_db_value(EnumValue::from(99)).is_err());
     }
