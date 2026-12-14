@@ -6,7 +6,7 @@ use hausweis_proto::proto::hausweis::organization::v1::{
     AcceptInvitationRequest, AcceptInvitationResponse, CreateOrganizationRequest,
     CreateOrganizationResponse, InviteMemberRequest, InviteMemberResponse,
     ListMembershipsRequest, ListMembershipsResponse, OrganizationCreatedPayload,
-    OrganizationService, RevokeInvitationRequest, RevokeInvitationResponse,
+    OrganizationKind, OrganizationService, RevokeInvitationRequest, RevokeInvitationResponse,
 };
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -38,11 +38,7 @@ impl OrganizationServiceImpl {
         }
 
         let kind = request.kind;
-        if kind != 1 && kind != 2 {
-            return Err(ConnectError::invalid_argument(
-                "organization kind must be COMPANY or SOLE_PROPRIETOR",
-            ));
-        }
+        let kind_db_value = organization_kind_db_value(kind)?;
 
         let registration_number = request.registration_number.trim();
         if registration_number.len() > 64 {
@@ -65,7 +61,7 @@ impl OrganizationServiceImpl {
         )
         .bind(organization_id)
         .bind(display_name)
-        .bind(kind)
+        .bind(kind_db_value)
         .bind(registration_number)
         .bind(owner_user_id)
         .fetch_one(&mut *tx)
@@ -91,7 +87,7 @@ impl OrganizationServiceImpl {
             owner_user_id: owner_user_id.to_string(),
             display_name: display_name.to_owned(),
             kind,
-            created_at: Some(Timestamp::from_unix_secs(created_at.timestamp())),
+            created_at: Some(Timestamp::from_unix_secs(created_at.timestamp())).into(),
             ..Default::default()
         };
         sqlx::query(
@@ -107,11 +103,21 @@ impl OrganizationServiceImpl {
             .await
             .map_err(|error| internal_db_error(error, "commit organization creation"))?;
 
-        Ok(Response::ok(CreateOrganizationResponse {
+        Response::ok(CreateOrganizationResponse {
             organization_id: organization_id.to_string(),
             created_at: Some(Timestamp::from_unix_secs(created_at.timestamp())),
             ..Default::default()
-        }))
+        })
+    }
+}
+
+fn organization_kind_db_value(kind: buffa::EnumValue<OrganizationKind>) -> Result<i16, ConnectError> {
+    match kind.to_i32() {
+        1 => Ok(1), // COMPANY
+        2 => Ok(2), // SOLE_PROPRIETOR
+        _ => Err(ConnectError::invalid_argument(
+            "organization kind must be COMPANY or SOLE_PROPRIETOR",
+        )),
     }
 }
 
@@ -178,9 +184,21 @@ fn internal_db_error(error: sqlx::Error, operation: &'static str) -> ConnectErro
 
 #[cfg(test)]
 mod tests {
+    use super::organization_kind_db_value;
+    use buffa::EnumValue;
+    use hausweis_proto::proto::hausweis::organization::v1::OrganizationKind;
+
     #[test]
     fn supported_organization_kinds_match_the_database_constraint() {
-        assert_eq!(1, 1); // COMPANY
-        assert_eq!(2, 2); // SOLE_PROPRIETOR
+        assert_eq!(
+            organization_kind_db_value(EnumValue::from(OrganizationKind::ORGANIZATION_KIND_COMPANY)),
+            Ok(1),
+        );
+        assert_eq!(
+            organization_kind_db_value(EnumValue::from(OrganizationKind::ORGANIZATION_KIND_SOLE_PROPRIETOR)),
+            Ok(2),
+        );
+        assert!(organization_kind_db_value(EnumValue::from(0)).is_err());
+        assert!(organization_kind_db_value(EnumValue::from(99)).is_err());
     }
 }
