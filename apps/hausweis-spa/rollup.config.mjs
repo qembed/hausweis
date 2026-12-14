@@ -12,14 +12,13 @@ export default {
     },
     output: {
         dir: "dist/js",
-        format: "iife",
+        format: "es",
         // Production source maps не включаем (docs/frontend/spa-foundation.md, §11).
         sourcemap: is_watch,
     },
     plugins: [
-        // URL .wasm считается относительно <script src="/js/index.js">
-        // (document.currentScript), поэтому вложенные маршруты вроде
-        // /organizations/42 работают без отдельной настройки пути.
+        // ES-модуль: rollup-plugin-rust 3.x использует top-level await, а URL .wasm
+        // строится от import.meta.url и не зависит от текущего маршрута.
         rust(),
 
         copy({
