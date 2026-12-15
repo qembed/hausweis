@@ -1,17 +1,23 @@
-//! Dominator view. Flow: authoritative facts → pure signal derivations → signal-bound DOM.
+//! Application shell and routing outlet. Flow: authoritative facts → pure signal
+//! derivations → signal-bound DOM.
 //!
-//! The only navigation fact is the browser URL, which `dominator::routing` owns
-//! (it also listens to `popstate`, so back/forward need no code here). The current
+//! The only navigation fact is the browser URL, which `dominator::routing` owns (it
+//! also listens to `popstate`, so back/forward need no code here). The current
 //! route is *derived* from it by a pure function and is never mirrored into a `Mutable`.
 use std::rc::Rc;
 
-use dominator::{Dom, DomBuilder, EventOptions, clone, events, html, routing};
-use futures_signals::signal::{Signal, SignalExt};
-use web_sys::HtmlElement;
+use dominator::{Dom, events, html, routing};
+use futures_signals::{
+    signal::{Mutable, Signal, SignalExt},
+    signal_vec::SignalVecExt,
+};
 
-use crate::nav::{self, Modifiers, NavAction};
-use crate::route::{Route, Section};
-use crate::state::AppState;
+use crate::{
+    pages,
+    route::{Route, Section},
+    state::{AppContext, Notice, NoticeKind, Notices},
+    ui::{Tone, Variant, alert, button, card, empty_state, modal, route_link},
+};
 
 /// Current route, derived from the URL fact.
 fn current_route() -> impl Signal<Item = Route> {
@@ -19,31 +25,6 @@ fn current_route() -> impl Signal<Item = Route> {
         .signal_cloned()
         .map(|href| Route::from_href(&href))
         .dedupe_cloned()
-}
-
-/// In-app `<a>`: plain click navigates through the router; Ctrl/Cmd/Shift/Alt-click is
-/// left to the browser (new tab/window), and a click on the current page adds no history.
-fn route_link(
-    route: Route,
-    f: impl FnOnce(DomBuilder<HtmlElement>) -> DomBuilder<HtmlElement>,
-) -> Dom {
-    let path = route.to_path();
-    html!("a", {
-        .attr("href", &path)
-        .event_with_options(&EventOptions::preventable(), move |e: events::Click| {
-            let modifiers = Modifiers { ctrl: e.ctrl_key(), shift: e.shift_key(), alt: e.alt_key() };
-            let current = routing::url().get_cloned();
-            match nav::decide(modifiers, &current, &path) {
-                NavAction::LetBrowserHandle => {}
-                NavAction::Ignore => e.prevent_default(),
-                NavAction::Push => {
-                    e.prevent_default();
-                    routing::go_to_url(&path);
-                }
-            }
-        })
-        .apply(f)
-    })
 }
 
 fn is_active(section: Section) -> impl Signal<Item = bool> {
@@ -60,40 +41,52 @@ fn section_label(section: Section) -> &'static str {
     }
 }
 
-pub fn render(state: Rc<AppState>) -> Dom {
-    html!("main", {
-        .class("app-shell")
+pub fn render(ctx: Rc<AppContext>) -> Dom {
+    let about_mock = Mutable::new(false);
+
+    html!("div", {
+        .class("app")
         .children([
-            render_topbar(&state),
-            html!("div", {
-                .class("outlet")
-                .child_signal(current_route().map(clone!(state => move |route| {
-                    Some(render_page(route, &state))
-                })))
+            html!("a", {
+                .class("skip-link")
+                .attr("href", "#main")
+                .text("К основному содержимому")
             }),
+            sidebar(),
+            html!("div", {
+                .class("app-main")
+                .children([
+                    topbar(about_mock.clone()),
+                    html!("main", {
+                        .class("outlet")
+                        .attr("id", "main")
+                        .attr("tabindex", "-1")
+                        .child_signal(current_route().map({
+                            let ctx = ctx.clone();
+                            move |route| Some(render_page(route, &ctx))
+                        }))
+                    }),
+                ])
+            }),
+            notices_region(ctx.notices.clone()),
+            modal("О тестовом режиме", about_mock, mock_info),
         ])
     })
 }
 
-fn render_topbar(state: &AppState) -> Dom {
-    html!("header", {
-        .class("topbar")
+// --- shell -------------------------------------------------------------------------
+
+fn sidebar() -> Dom {
+    html!("aside", {
+        .class("sidebar")
         .children([
             html!("div", { .class("brand").text("hAusWeis") }),
-            render_nav(),
-            html!("div", {
-                .class("environment")
-                .text_signal(state.connection.signal().map(|value| value.label()))
+            html!("nav", {
+                .class("nav")
+                .attr("aria-label", "Основная навигация")
+                .children(Section::ALL.into_iter().map(render_nav_link))
             }),
         ])
-    })
-}
-
-fn render_nav() -> Dom {
-    html!("nav", {
-        .class("nav")
-        .attr("aria-label", "Основная навигация")
-        .children(Section::ALL.into_iter().map(render_nav_link))
     })
 }
 
@@ -109,58 +102,134 @@ fn render_nav_link(section: Section) -> Dom {
     })
 }
 
-fn render_page(route: Route, state: &AppState) -> Dom {
-    match route {
-        Route::Home => page(
-            "Фундамент интерфейса",
-            vec![
-                html!("p", {
-                    .class("lead")
-                    .text("Тестовый SPA-каркас. Бизнес-операции подключим после стабилизации Protobuf и ConnectRPC контрактов backend.")
-                }),
-                html!("section", {
-                    .class("panel")
-                    .children([
-                        html!("h2", { .class("panel-title").text("Состояние приложения") }),
-                        html!("div", {
-                            .class("status")
-                            .text_signal(state.connection.signal().map(|value| value.label()))
-                        }),
-                    ])
-                }),
-            ],
-        ),
-        Route::Dashboard => placeholder("Dashboard", None),
-        Route::Organizations => placeholder("Организации", None),
-        Route::CreateOrganization => placeholder("Создание организации", None),
-        Route::Organization(id) => placeholder("Карточка организации", Some(id.as_str())),
-        Route::Profile => placeholder("Профиль", None),
-        Route::Settings => placeholder("Настройки", None),
-        Route::NotFound => page(
-            "404 — страница не найдена",
-            vec![route_link(Route::Home, |dom| {
-                dom.class("nav-link").text("На главную")
-            })],
-        ),
-    }
+fn topbar(about_mock: Mutable<bool>) -> Dom {
+    html!("header", {
+        .class("topbar")
+        .children([
+            html!("p", {
+                .class("topbar-title")
+                .text_signal(current_route().map(|route| {
+                    route.section().map_or("Страница не найдена", section_label)
+                }))
+            }),
+            button("Тестовый режим", Variant::Secondary)
+                .class("btn-sm")
+                .attr("aria-haspopup", "dialog")
+                .event(move |_: events::Click| about_mock.set_neq(true))
+                .into_dom(),
+        ])
+    })
 }
 
-fn placeholder(title: &str, detail: Option<&str>) -> Dom {
-    page(
-        title,
-        detail
-            .map(|id| html!("p", { .class("lead").text(&format!("Идентификатор: {id}")) }))
-            .into_iter()
-            .chain([
-                html!("p", { .class("footnote").text("Экран появится на следующих итерациях.") }),
+fn mock_info() -> Vec<Dom> {
+    vec![
+        html!("p", {
+            .text("Backend не подключён: SPA работает с локальным mock-провайдером, сетевые запросы не выполняются, а созданные организации хранятся только до перезагрузки страницы.")
+        }),
+        html!("p", { .text("Сценарий данных задаётся параметрами адреса при открытии приложения:") }),
+        html!("ul", {
+            .children([
+                html!("li", { .text("?mock=success — данные по умолчанию;") }),
+                html!("li", { .text("?mock=empty — пустой список;") }),
+                html!("li", { .text("?mock=error — все операции завершаются ошибкой;") }),
+                html!("li", { .text("?mock=flaky — первая попытка каждой операции неудачна, повтор проходит;") }),
+                html!("li", { .text("&latency=0 — задержка в миллисекундах (по умолчанию 400).") }),
             ])
-            .collect(),
+        }),
+    ]
+}
+
+fn notices_region(notices: Rc<Notices>) -> Dom {
+    html!("div", {
+        .class("notices")
+        .attr("role", "region")
+        .attr("aria-label", "Уведомления")
+        .children_signal_vec(notices.signal_vec().map({
+            let notices = notices.clone();
+            move |notice| render_notice(&notices, notice)
+        }))
+    })
+}
+
+fn render_notice(notices: &Rc<Notices>, notice: Notice) -> Dom {
+    let (tone, title) = match notice.kind {
+        NoticeKind::Success => (Tone::Success, "Готово"),
+        NoticeKind::Error => (Tone::Danger, "Ошибка"),
+    };
+    let notices = notices.clone();
+    alert(
+        tone,
+        title,
+        &notice.text,
+        vec![
+            button("Закрыть", Variant::Ghost)
+                .class("btn-sm")
+                .attr("aria-label", "Закрыть уведомление")
+                .event(move |_: events::Click| notices.dismiss(notice.id))
+                .into_dom(),
+        ],
     )
 }
 
-fn page(title: &str, body: Vec<Dom>) -> Dom {
+// --- pages -------------------------------------------------------------------------
+
+fn render_page(route: Route, ctx: &Rc<AppContext>) -> Dom {
+    match route {
+        Route::Home => home(ctx),
+        Route::Dashboard => placeholder("Dashboard"),
+        Route::Organizations => pages::organizations_list(ctx),
+        Route::CreateOrganization => pages::organization_create(ctx),
+        Route::Organization(id) => pages::organization_detail(ctx, id),
+        Route::Profile => placeholder("Профиль"),
+        Route::Settings => placeholder("Настройки"),
+        Route::NotFound => html!("section", {
+            .class("content")
+            .children([
+                html!("h1", { .class("page-title").text("404 — страница не найдена") }),
+                empty_state(
+                    "Такой страницы нет",
+                    "Проверьте адрес или вернитесь на главную.",
+                    vec![route_link(Route::Home, |dom| {
+                        dom.class("btn").class("btn-primary").text("На главную")
+                    })],
+                ),
+            ])
+        }),
+    }
+}
+
+fn home(ctx: &AppContext) -> Dom {
     html!("section", {
         .class("content")
-        .children(std::iter::once(html!("h1", { .text(title) })).chain(body))
+        .children([
+            html!("h1", { .class("page-title").text("Фундамент интерфейса") }),
+            html!("p", {
+                .class("lead")
+                .text("Тестовый SPA-каркас. Бизнес-операции подключим после стабилизации Protobuf и ConnectRPC контрактов backend.")
+            }),
+            card(
+                Some("Состояние приложения"),
+                vec![html!("div", {
+                    .class("status")
+                    .text_signal(ctx.state.connection.signal().map(|value| value.label()))
+                })],
+            ),
+            html!("div", {
+                .class("page-actions")
+                .child(route_link(Route::Organizations, |dom| {
+                    dom.class("btn").class("btn-primary").text("Перейти к организациям")
+                }))
+            }),
+        ])
+    })
+}
+
+fn placeholder(title: &str) -> Dom {
+    html!("section", {
+        .class("content")
+        .children([
+            html!("h1", { .class("page-title").text(title) }),
+            empty_state("Экран появится позже", "Этот раздел пока не реализован.", vec![]),
+        ])
     })
 }

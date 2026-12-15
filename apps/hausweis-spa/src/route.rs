@@ -3,25 +3,7 @@
 //! No I/O, no global state: `parse` and `to_path` are total functions and the
 //! only things the router layer is allowed to rely on.
 
-/// Opaque organization identifier taken from the URL.
-///
-/// The backend id format is not fixed yet, so the SPA only guarantees that the
-/// value is a non-empty segment of URL-unreserved characters. Such a segment
-/// never needs percent-encoding, which keeps `parse`/`to_path` an exact round trip.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OrganizationId(String);
-
-impl OrganizationId {
-    pub fn parse(raw: &str) -> Option<Self> {
-        let is_unreserved =
-            |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '~');
-        (!raw.is_empty() && raw.chars().all(is_unreserved)).then(|| Self(raw.to_owned()))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
+use crate::domain::OrganizationId;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Route {

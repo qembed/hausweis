@@ -1,0 +1,102 @@
+/* Application shell: sidebar + (topbar, content). Below 48rem the sidebar becomes
+   a compact header with a wrapping navigation, so no toggle state is needed. */
+.app {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  min-height: 100vh;
+}
+.skip-link {
+  position: absolute;
+  left: var(--space-3);
+  top: var(--space-3);
+  z-index: 30;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  transform: translateY(-200%);
+}
+.skip-link:focus { transform: none; }
+
+.sidebar {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  padding: var(--space-5) var(--space-4);
+  border-right: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.brand {
+  margin-bottom: var(--space-5);
+  padding: 0 var(--space-3);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.04em;
+}
+.nav { display: flex; flex-direction: column; gap: var(--space-1); }
+.nav-link {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--ink-700);
+  font-size: var(--font-size-sm);
+  text-decoration: none;
+  transition: background var(--transition-fast);
+}
+.nav-link:hover { background: var(--color-surface-hover); }
+.nav-link.active { background: var(--green-100); color: var(--color-text); font-weight: var(--font-weight-medium); }
+
+.app-main { display: flex; flex-direction: column; min-width: 0; }
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 3.5rem;
+  padding: var(--space-2) clamp(var(--space-4), 4vw, var(--space-7));
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+.topbar-title { font-weight: var(--font-weight-medium); }
+.outlet { flex: 1; padding: var(--space-6) clamp(var(--space-4), 4vw, var(--space-7)); outline: none; }
+.content { display: flex; flex-direction: column; gap: var(--space-5); max-width: var(--content-max-width); margin: 0 auto; }
+.stack { display: flex; flex-direction: column; gap: var(--space-5); }
+
+.page-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.page-title { font-size: var(--font-size-2xl); line-height: var(--line-height-tight); letter-spacing: -0.04em; }
+.page-actions, .form-actions, .empty-actions, .alert-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-4) var(--space-5); }
+.filters .field { flex: 1 1 16rem; max-width: 24rem; }
+.lead { max-width: 40rem; color: var(--color-text-muted); font-size: var(--font-size-lg); }
+.footnote { color: var(--color-text-muted); font-size: var(--font-size-xs); }
+
+.notices {
+  position: fixed;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(26rem, calc(100vw - 2 * var(--space-4)));
+}
+
+@media (max-width: 48rem) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .sidebar {
+    position: static;
+    height: auto;
+    padding: var(--space-3) var(--space-4);
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .brand { margin-bottom: var(--space-2); }
+  .nav { flex-direction: row; flex-wrap: wrap; }
+  .topbar { position: static; }
+  .outlet { padding-top: var(--space-5); }
+}
