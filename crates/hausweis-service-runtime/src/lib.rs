@@ -178,3 +178,107 @@ mod tests {
         assert!(!client_error.contains("5432"));
     }
 }
+
+
+#[cfg(test)]
+mod auth_context_tests {
+    use super::*;
+    use axum::{
+        body::{to_bytes, Body},
+        http::{Request, StatusCode},
+        routing::get,
+    };
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    use ring::{
+        rand::SystemRandom,
+        signature::{Ed25519KeyPair, KeyPair},
+    };
+    use serde_json::json;
+    use tower::ServiceExt;
+
+    fn signed_token() -> (JwtVerifier, String) {
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+        let key = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let encode = |bytes: &[u8]| URL_SAFE_NO_PAD.encode(bytes);
+        let jwks = json!({
+            "keys": [{
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "alg": "EdDSA",
+                "use": "sig",
+                "kid": "test-key",
+                "x": encode(key.public_key().as_ref())
+            }]
+        }).to_string();
+        let verifier = JwtVerifier::from_jwks_json(&jwks, "issuer", "api").unwrap();
+        let header = encode(br#"{"alg":"EdDSA","typ":"JWT","kid":"test-key"}"#);
+        let claims = encode(json!({
+            "sub": "verified-user",
+            "iss": "issuer",
+            "aud": "api",
+            "exp": u64::MAX
+        }).to_string().as_bytes());
+        let message = format!("{header}.{claims}");
+        let signature = encode(key.sign(message.as_bytes()).as_ref());
+        (verifier, format!("{message}.{signature}"))
+    }
+
+    async fn actor_echo(request: Request<Body>) -> String {
+        request
+            .extensions()
+            .get::<hausweis_auth_context::VerifiedActorContext>()
+            .map(|actor| actor.subject.clone())
+            .unwrap_or_default()
+    }
+
+    fn app(verifier: JwtVerifier) -> AxumRouter {
+        AxumRouter::new()
+            .route("/rpc", get(actor_echo))
+            .layer(from_fn_with_state(
+                AuthState {
+                    verifier,
+                    public_paths: Arc::new(HashSet::new()),
+                },
+                authenticate,
+            ))
+    }
+
+    #[tokio::test]
+    async fn forged_actor_headers_cannot_override_verified_jwt_subject() {
+        let (verifier, token) = signed_token();
+        let response = app(verifier)
+            .oneshot(
+                Request::builder()
+                    .uri("/rpc")
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("x-actor-id", "attacker")
+                    .header("x-user-id", "attacker")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(body.as_ref(), b"verified-user");
+    }
+
+    #[tokio::test]
+    async fn forged_actor_headers_without_bearer_token_are_unauthenticated() {
+        let (verifier, _) = signed_token();
+        let response = app(verifier)
+            .oneshot(
+                Request::builder()
+                    .uri("/rpc")
+                    .header("x-actor-id", "attacker")
+                    .header("x-user-id", "attacker")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+}
