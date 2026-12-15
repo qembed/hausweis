@@ -20,7 +20,7 @@
 5. Runtime проверяет bearer token и формирует verified user context.
 6. Для internal calls отдельно проверяется workload identity (целевой механизм — mTLS).
 7. Доменный handler выполняет resource-level authorization и бизнес-валидацию.
-8. Runtime преобразует ошибки в единый Connect error envelope и удаляет внутренние детали.
+8. RPC handlers используют shared error-mapping helpers для безопасных `INTERNAL`/`UNAVAILABLE`; ConnectRPC сериализует возвращённый `ConnectError` в стандартный envelope.
 9. Structured logs содержат request-id, service, method, outcome и latency, но не bearer token, cookies, secret values или raw sensitive payloads.
 
 ## Error mapping
