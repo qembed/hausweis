@@ -37,6 +37,7 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
+              - '.github/workflows/ci.yml'
             identity:
               - 'services/identity-service/**'
               - 'proto/hausweis/identity/**'
@@ -106,12 +107,36 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
+          cache-dependency-path: apps/hausweis-spa/package-lock.json
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install
       - name: Install Rollup toolchain
         working-directory: apps/hausweis-spa
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Build Rust/WASM SPA with Rollup
         working-directory: apps/hausweis-spa
         run: npm run build
+      - name: Verify production bundle
+        working-directory: apps/hausweis-spa
+        run: |
+          test -s dist/index.html
+          test -s dist/js/index.js
+          ls dist/js/assets/*.wasm
+
+  spa-rust:
+    needs: changes
+    if: needs.changes.outputs.spa == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install
+      - run: cargo fmt --package hausweis-spa -- --check
+      - run: cargo check -p hausweis-spa --target wasm32-unknown-unknown --locked
+      - run: cargo clippy -p hausweis-spa --all-targets --locked -- -D warnings
+      - run: cargo clippy -p hausweis-spa --target wasm32-unknown-unknown --locked -- -D warnings
+      - run: cargo test -p hausweis-spa --locked
 
   rust:
     needs: changes
