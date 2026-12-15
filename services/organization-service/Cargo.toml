@@ -13,6 +13,7 @@ chrono.workspace = true
 connectrpc.workspace = true
 hausweis-auth-context = { path = "../../crates/hausweis-auth-context" }
 hausweis-proto = { path = "../../crates/hausweis-proto" }
+hausweis-service-runtime = { path = "../../crates/hausweis-service-runtime" }
 sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true

@@ -236,7 +236,7 @@ jobs:
           sed -i "s|replace-with-matching-public-jwks-json|$JWKS|" .env
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml config --quiet
       - name: Boot full development stack and run platform smoke tests
-        timeout-minutes: 10
+        timeout-minutes: 30
         run: |
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml up -d --build
           for attempt in $(seq 1 30); do

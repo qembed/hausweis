@@ -1255,6 +1255,7 @@ dependencies = [
  "connectrpc",
  "hausweis-auth-context",
  "hausweis-proto",
+ "hausweis-service-runtime",
  "sqlx",
  "tokio",
  "tracing",
