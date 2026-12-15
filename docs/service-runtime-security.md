@@ -13,13 +13,14 @@
 
 ## Request lifecycle
 
-1. Edge назначает/валидирует request-id и передаёт его downstream.
-2. Runtime создаёт tracing span и ограничивает deadline.
-3. Runtime проверяет bearer token и формирует verified user context.
-4. Для internal calls отдельно проверяется workload identity (целевой механизм — mTLS).
-5. Доменный handler выполняет resource-level authorization и бизнес-валидацию.
-6. Runtime преобразует ошибки в единый Connect error envelope и удаляет внутренние детали.
-7. Structured logs содержат request-id, service, method, outcome и latency, но не bearer token, cookies, secret values или raw sensitive payloads.
+1. Edge назначает/валидирует request-id и передаёт его downstream. Runtime повторно проверяет формат `x-request-id`; некорректное значение заменяется случайным UUID. Request ID не является credential и не используется для авторизации.
+2. Runtime помещает типизированный `RequestId` в HTTP extensions, возвращает `x-request-id` в ответе и оборачивает полный request lifecycle в `http.request` tracing span с request-id, method, path и итоговым status. Query string не включается в span, чтобы не записывать потенциально чувствительные параметры.
+3. Runtime ограничивает deadline.
+4. Runtime проверяет bearer token и формирует verified user context.
+5. Для internal calls отдельно проверяется workload identity (целевой механизм — mTLS).
+6. Доменный handler выполняет resource-level authorization и бизнес-валидацию.
+7. Runtime преобразует ошибки в единый Connect error envelope и удаляет внутренние детали.
+8. Structured logs содержат request-id, service, method, outcome и latency, но не bearer token, cookies, secret values или raw sensitive payloads.
 
 ## Error mapping
 
@@ -44,7 +45,7 @@
 - verified actor context не может быть подменён входящими actor headers;
 - unknown RPC и internal-only RPC не доступны через public listener;
 - internal listener не привязан к публичному интерфейсу в deployment tests;
-- request-id сохраняется сквозь edge/runtime и попадает в ответ;
+- request-id сохраняется сквозь edge/runtime, доступен handler через `RequestContext::extensions()`, попадает в response header и tracing span;
 - Authorization/Cookie/secret поля redacted в логах;
 - ошибки не раскрывают SQL, stack traces или секреты;
 - body/deadline limits применяются и на edge, и в runtime;
