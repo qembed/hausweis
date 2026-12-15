@@ -1293,6 +1293,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "tracing",
+ "tower",
 ]
 
 [[package]]
