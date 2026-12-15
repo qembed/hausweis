@@ -11,7 +11,7 @@
 | Требование | Текущий статус по review | Ответственный | Обязательное доказательство / тест |
 |---|---|---|---|
 | JWT signature, issuer, audience, expiry; fail-closed при ошибке конфигурации | Частично; базовая JWT-проверка уже присутствует, полный набор негативных тестов перепроверить | Identity / service runtime | Unit tests для отсутствующего/искажённого токена, signature, issuer, audience, expiry и отсутствующей конфигурации |
-| Verified actor context; запрет подмены actor headers | Проверить передачу context до handler и anti-spoof покрытие | Service runtime + каждый доменный сервис | Integration test: поддельные actor headers не меняют verified subject |
+| Verified actor context; запрет подмены actor headers | Частично подтверждено в service runtime; PR #30 проверяет, что actor берётся только из валидного JWT, а поддельные actor headers игнорируются | Service runtime + каждый доменный сервис | Negative tests: spoofed `x-actor-id`/`x-user-id` не меняют verified subject; без Bearer JWT запрос получает 401. ConnectRPC 0.9.1 переносит HTTP extensions в `RequestContext`; доменные handlers читают `VerifiedActorContext` из extensions |
 | Request-id и tracing propagation | Не подтверждено полностью | Platform / service runtime | Edge-to-handler integration test; request-id присутствует в ответе и trace |
 | Deadline, cancellation и body limits на edge и в runtime | Не подтверждено полностью | Platform / service runtime | Тесты oversized body, deadline propagation, timeout и cancellation |
 | Единый Connect error mapping без утечки внутренних деталей | Не подтверждено полностью; правила закреплены в baseline | Service runtime + владельцы RPC | Contract tests на каждый класс ошибок; отсутствие SQL/stack/secret в ответах |
