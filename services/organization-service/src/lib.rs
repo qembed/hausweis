@@ -180,8 +180,7 @@ impl OrganizationService for OrganizationServiceImpl {
 }
 
 fn internal_db_error(error: sqlx::Error, operation: &'static str) -> ConnectError {
-    tracing::error!(%error, operation, "Organization database operation failed");
-    ConnectError::internal("Organization operation failed")
+    hausweis_service_runtime::database_error(error, "organization", operation)
 }
 
 #[cfg(test)]
