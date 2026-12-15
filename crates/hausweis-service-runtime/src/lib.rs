@@ -1,10 +1,24 @@
-use std::{collections::HashSet, error::Error, net::SocketAddr, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
+use std::{
+    collections::HashSet,
+    error::Error,
+    net::SocketAddr,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
-use axum::{Json, Router as AxumRouter, body::Body, extract::State, http::{Request, StatusCode}, middleware::{from_fn_with_state, Next}, response::{IntoResponse, Response as HttpResponse}, routing::get};
-use hausweis_auth_context::{JwtVerifier};
+use axum::{
+    Json, Router as AxumRouter,
+    body::Body,
+    extract::State,
+    http::{HeaderName, HeaderValue, Request, StatusCode},
+    middleware::{from_fn, from_fn_with_state, Next},
+    response::{IntoResponse, Response as HttpResponse},
+    routing::get,
+};
 use connectrpc::{
     RequestContext, Response, Router as ConnectRouter, ServiceRequest, ServiceResult,
 };
+use hausweis_auth_context::JwtVerifier;
 use hausweis_rpc::{
     hausweis::infrastructure::v1::RuntimeService as RuntimeServiceTrait,
     proto::hausweis::infrastructure::v1::{
@@ -15,11 +29,16 @@ use hausweis_rpc::{
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
+use tracing::Instrument;
+use uuid::Uuid;
 
 #[derive(Clone)]
 struct HttpState {
     pool: PgPool,
 }
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RequestId(pub String);
 
 async fn healthz() -> Json<Value> {
     Json(json!({ "status": "ok" }))
@@ -75,30 +94,98 @@ impl RuntimeServiceTrait for RuntimeServiceImpl {
     }
 }
 
-
 #[derive(Clone)]
-struct AuthState { verifier: JwtVerifier, public_paths: Arc<HashSet<String>> }
+struct AuthState {
+    verifier: JwtVerifier,
+    public_paths: Arc<HashSet<String>>,
+}
+
+async fn request_context(mut request: Request<Body>, next: Next) -> HttpResponse {
+    let request_id = request
+        .headers()
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| valid_request_id(value))
+        .map(str::to_owned)
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+
+    request.extensions_mut().insert(RequestId(request_id.clone()));
+
+    let method = request.method().clone();
+    // Exclude query parameters: URLs can contain credentials or other sensitive values.
+    let path = request.uri().path().to_owned();
+    let span = tracing::info_span!(
+        "http.request",
+        request_id = %request_id,
+        method = %method,
+        path = %path,
+    );
+
+    async move {
+        let mut response = next.run(request).await;
+        response.headers_mut().insert(
+            HeaderName::from_static("x-request-id"),
+            HeaderValue::from_str(&request_id).expect("generated or validated request ID is a header value"),
+        );
+        tracing::info!(status = response.status().as_u16(), "request completed");
+        response
+    }
+    .instrument(span)
+    .await
+}
+
+fn valid_request_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
 
 async fn authenticate(
-    State(state): State<AuthState>,
+    axum::extract::State(state): axum::extract::State<AuthState>,
     mut request: Request<Body>,
     next: Next,
 ) -> HttpResponse {
     let path = request.uri().path();
-    if path == "/healthz" || path == "/readyz" || state.public_paths.contains(path) { return next.run(request).await; }
-    let token = request.headers().get(axum::http::header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
-    let Some(token) = token else { return connect_unauthenticated("missing bearer token"); };
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    if path == "/healthz" || path == "/readyz" || state.public_paths.contains(path) {
+        return next.run(request).await;
+    }
+    let token = request
+        .headers()
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "));
+    let Some(token) = token else {
+        return connect_unauthenticated("missing bearer token");
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
     match state.verifier.verify(token, now) {
-        Ok(actor) => { request.extensions_mut().insert(actor); next.run(request).await }
-        Err(error) => { tracing::warn!(%error, "JWT rejected"); connect_unauthenticated("invalid bearer token") }
+        Ok(actor) => {
+            request.extensions_mut().insert(actor);
+            next.run(request).await
+        }
+        Err(error) => {
+            tracing::warn!(%error, "JWT rejected");
+            connect_unauthenticated("invalid bearer token")
+        }
     }
 }
 
 fn connect_unauthenticated(message: &str) -> HttpResponse {
     let body = serde_json::json!({"code":"unauthenticated","message":message});
-    (StatusCode::UNAUTHORIZED, [(axum::http::header::CONTENT_TYPE, "application/json"), (axum::http::HeaderName::from_static("connect-protocol-version"), "1")], axum::Json(body)).into_response()
+    (
+        StatusCode::UNAUTHORIZED,
+        [
+            (axum::http::header::CONTENT_TYPE, "application/json"),
+            (axum::http::HeaderName::from_static("connect-protocol-version"), "1"),
+        ],
+        axum::Json(body),
+    )
+        .into_response()
 }
 
 /// One HTTP listener serves health/readiness and ConnectRPC endpoints.
@@ -116,21 +203,43 @@ pub async fn run_with_routes(
     http_addr: &str,
     extra_routes: AxumRouter,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
-    run_with_routes_and_connect(service_name, pool, http_addr, extra_routes, ConnectRouter::new()).await
+    run_with_routes_and_connect(
+        service_name,
+        pool,
+        http_addr,
+        extra_routes,
+        ConnectRouter::new(),
+    )
+    .await
 }
 
 /// Runs the standard runtime endpoints plus caller-provided Connect services.
 pub async fn run_with_routes_and_connect(
-    service_name: &'static str, pool: PgPool, http_addr: &str,
-    extra_routes: AxumRouter, connect_services: ConnectRouter,
+    service_name: &'static str,
+    pool: PgPool,
+    http_addr: &str,
+    extra_routes: AxumRouter,
+    connect_services: ConnectRouter,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
-    run_with_routes_and_connect_public_methods(service_name, pool, http_addr, extra_routes, connect_services, &[]).await
+    run_with_routes_and_connect_public_methods(
+        service_name,
+        pool,
+        http_addr,
+        extra_routes,
+        connect_services,
+        &[],
+    )
+    .await
 }
 
 /// Authentication is enabled by default; only exact service-declared paths are public.
 pub async fn run_with_routes_and_connect_public_methods(
-    service_name: &'static str, pool: PgPool, http_addr: &str,
-    extra_routes: AxumRouter, connect_services: ConnectRouter, public_paths: &[&str],
+    service_name: &'static str,
+    pool: PgPool,
+    http_addr: &str,
+    extra_routes: AxumRouter,
+    connect_services: ConnectRouter,
+    public_paths: &[&str],
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     let address: SocketAddr = http_addr.parse()?;
     let listener = TcpListener::bind(address).await?;
@@ -146,9 +255,22 @@ pub async fn run_with_routes_and_connect_public_methods(
         .fallback_service(connect_router.into_axum_service());
     // AUTH_REQUIRED is intentionally ignored: authentication is fail-closed.
     let jwks = std::env::var("AUTH_JWKS_JSON")?;
-    let verifier = JwtVerifier::from_jwks_json(&jwks, std::env::var("AUTH_ISSUER")?, std::env::var("AUTH_AUDIENCE")?)?;
+    let verifier = JwtVerifier::from_jwks_json(
+        &jwks,
+        std::env::var("AUTH_ISSUER")?,
+        std::env::var("AUTH_AUDIENCE")?,
+    )?;
     let public_paths = public_paths.iter().map(|path| (*path).to_owned()).collect();
-    let app = app.layer(from_fn_with_state(AuthState { verifier, public_paths: Arc::new(public_paths) }, authenticate));
+    let app = app
+        .layer(from_fn_with_state(
+            AuthState {
+                verifier,
+                public_paths: Arc::new(public_paths),
+            },
+            authenticate,
+        ))
+        // This outer layer runs for authenticated and rejected requests alike.
+        .layer(from_fn(request_context));
 
     tracing::info!(service_name, %address, "starting ConnectRPC domain service");
     axum::serve(listener, app).await?;
@@ -162,7 +284,68 @@ fn readiness_unavailable_error(error: sqlx::Error) -> connectrpc::ConnectError {
 
 #[cfg(test)]
 mod tests {
-    use super::readiness_unavailable_error;
+    use super::*;
+    use axum::{body::to_bytes, http::Request, middleware::from_fn, routing::get};
+    use tower::ServiceExt;
+
+    async fn request_id_echo(request: Request<Body>) -> String {
+        request
+            .extensions()
+            .get::<RequestId>()
+            .map(|request_id| request_id.0.clone())
+            .unwrap_or_default()
+    }
+
+    fn request_id_app() -> AxumRouter {
+        AxumRouter::new()
+            .route("/", get(request_id_echo))
+            .layer(from_fn(request_context))
+    }
+
+    #[tokio::test]
+    async fn request_id_is_propagated_to_handler_and_response() {
+        let response = request_id_app()
+            .oneshot(
+                Request::builder()
+                    .uri("/")
+                    .header("x-request-id", "edge-request_123")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.headers()["x-request-id"], "edge-request_123");
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(body.as_ref(), b"edge-request_123");
+    }
+
+    #[tokio::test]
+    async fn invalid_request_id_is_replaced_with_generated_id() {
+        let response = request_id_app()
+            .oneshot(
+                Request::builder()
+                    .uri("/")
+                    .header("x-request-id", "contains spaces")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        let response_id = response.headers()["x-request-id"].to_str().unwrap();
+        assert!(Uuid::parse_str(response_id).is_ok());
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(body.as_ref(), response_id.as_bytes());
+    }
+
+    #[test]
+    fn request_id_validation_rejects_empty_long_and_unsafe_values() {
+        assert!(!valid_request_id(""));
+        assert!(!valid_request_id(&"a".repeat(129)));
+        assert!(!valid_request_id("id\nforged"));
+        assert!(valid_request_id("edge-123_abc.def"));
+    }
 
     #[test]
     fn readiness_error_does_not_expose_database_details() {
@@ -178,7 +361,6 @@ mod tests {
         assert!(!client_error.contains("5432"));
     }
 }
-
 
 #[cfg(test)]
 mod auth_context_tests {
@@ -211,7 +393,7 @@ mod auth_context_tests {
             }]
         }).to_string();
         let verifier = JwtVerifier::from_jwks_json(&jwks, "issuer", "api").unwrap();
-        let header = encode(br#"{"alg":"EdDSA","typ":"JWT","kid":"test-key"}"#);
+        let header = encode(br#"{ "alg":"EdDSA","typ":"JWT","kid":"test-key" }"#);
         let claims = encode(json!({
             "sub": "verified-user",
             "iss": "issuer",
