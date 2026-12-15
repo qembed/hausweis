@@ -44,7 +44,7 @@
 
 ## Ближайшая последовательность
 
-1. Реализовать и проверить обязательный service runtime security baseline (request-id/tracing propagation — частично реализовано; остаются edge/exporter deployment tests); до этого не экспонировать новые public RPC.
+1. Реализовать и проверить обязательный service runtime security baseline (request-id/tracing propagation — частично реализовано; body/deadline — runtime реализован, edge/deployment tests остаются); до этого не экспонировать новые public RPC.
 2. Зафиксировать полный OrganizationService contract: методы, request/response, auth, validation, error mapping, idempotency и event semantics.
 3. Довести CreateOrganization до полноценного backend-среза с integration/negative tests; публикация — только после security gate.
 4. Проверить public/internal RPC isolation, Protobuf exposure policy и edge routing на fail-closed поведение.

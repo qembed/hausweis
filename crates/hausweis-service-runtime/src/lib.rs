@@ -3,7 +3,7 @@ use std::{
     error::Error,
     net::SocketAddr,
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use axum::{
@@ -28,8 +28,9 @@ use hausweis_rpc::{
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, time::timeout};
 use tracing::Instrument;
+use tower_http::limit::RequestBodyLimitLayer;
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -140,6 +141,41 @@ fn valid_request_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+
+const MAX_REQUEST_BODY_BYTES: usize = 1_048_576;
+const MAX_REQUEST_DEADLINE: Duration = Duration::from_secs(30);
+
+async fn enforce_deadline(request: Request<Body>, next: Next) -> HttpResponse {
+    let requested = request
+        .headers()
+        .get("connect-timeout-ms")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+        .map(Duration::from_millis);
+    let deadline = requested
+        .map(|requested| requested.min(MAX_REQUEST_DEADLINE))
+        .unwrap_or(MAX_REQUEST_DEADLINE);
+
+    match timeout(deadline, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => {
+            tracing::warn!("request deadline exceeded; downstream future cancelled");
+            (
+                StatusCode::GATEWAY_TIMEOUT,
+                [
+                    (axum::http::header::CONTENT_TYPE, "application/json"),
+                    (axum::http::HeaderName::from_static("connect-protocol-version"), "1"),
+                ],
+                axum::Json(json!({
+                    "code": "deadline_exceeded",
+                    "message": "request deadline exceeded"
+                })),
+            )
+                .into_response()
+        }
+    }
 }
 
 async fn authenticate(
@@ -262,6 +298,7 @@ pub async fn run_with_routes_and_connect_public_methods(
     )?;
     let public_paths = public_paths.iter().map(|path| (*path).to_owned()).collect();
     let app = app
+        .layer(RequestBodyLimitLayer::new(MAX_REQUEST_BODY_BYTES))
         .layer(from_fn_with_state(
             AuthState {
                 verifier,
@@ -270,6 +307,7 @@ pub async fn run_with_routes_and_connect_public_methods(
             authenticate,
         ))
         // This outer layer runs for authenticated and rejected requests alike.
+        .layer(from_fn(enforce_deadline))
         .layer(from_fn(request_context));
 
     tracing::info!(service_name, %address, "starting ConnectRPC domain service");
@@ -345,6 +383,72 @@ mod tests {
         assert!(!valid_request_id(&"a".repeat(129)));
         assert!(!valid_request_id("id\nforged"));
         assert!(valid_request_id("edge-123_abc.def"));
+    }
+
+
+    #[tokio::test]
+    async fn deadline_returns_gateway_timeout_and_cancels_handler_future() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let handler_cancelled = Arc::clone(&cancelled);
+        let app = AxumRouter::new()
+            .route(
+                "/",
+                get(move || {
+                    let cancelled = Arc::clone(&handler_cancelled);
+                    async move {
+                        struct DropGuard(Arc<AtomicBool>);
+                        impl Drop for DropGuard {
+                            fn drop(&mut self) {
+                                self.0.store(true, Ordering::SeqCst);
+                            }
+                        }
+                        let _guard = DropGuard(cancelled);
+                        std::future::pending::<()>().await;
+                        "unreachable"
+                    }
+                }),
+            )
+            .layer(from_fn(enforce_deadline));
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/")
+                    .header("connect-timeout-ms", "10")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+        assert!(cancelled.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn oversized_request_body_is_rejected() {
+        let app = AxumRouter::new()
+            .route("/", axum::routing::post(|body: axum::body::Bytes| async move {
+                let _ = body;
+                StatusCode::OK
+            }))
+            .layer(RequestBodyLimitLayer::new(4));
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/")
+                    .header("content-length", "5")
+                    .body(Body::from("12345"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
     }
 
     #[test]

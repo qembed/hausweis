@@ -322,6 +322,8 @@ jobs:
         run: cargo clippy -p hausweis-service-runtime -p hausweis-identity-service --all-targets -- -D warnings
       - name: Test identity crate
         run: cargo test -p hausweis-identity-service --all-targets
+      - name: Test shared service runtime
+        run: cargo test -p hausweis-service-runtime --all-targets
       - name: Preserve resolved Cargo lockfile for review
         uses: actions/upload-artifact@v4
         with:
