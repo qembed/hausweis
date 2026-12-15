@@ -260,7 +260,7 @@ async fn enqueue_outbox(
 ) -> Result<(), ConnectError> {
     sqlx::query("INSERT INTO outbox_events (id, event_type, event_version, payload) VALUES ($1, $2, 1, $3)")
         .bind(Uuid::new_v4()).bind(event_type).bind(payload).execute(&mut **tx).await
-        .map_err(|e| { tracing::error!(%e, "identity outbox insert failed"); hausweis_service_runtime::internal_error("identity", "internal operation") })?;
+        .map_err(|e| internal_db_error(e, "outbox insert"))?;
     Ok(())
 }
 
