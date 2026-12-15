@@ -41,11 +41,11 @@ fn token_hash(token: &str) -> Vec<u8> {
 
 fn rate_limit_fingerprint(domain: &[u8], value: &str) -> Result<Vec<u8>, ConnectError> {
     let path = env::var("IDENTITY_DELIVERY_ENCRYPTION_KEY_PATH")
-        .map_err(|_| ConnectError::unavailable("Identity rate-limit key is not configured"))?;
+        .map_err(|_| hausweis_service_runtime::unavailable_error("identity", "dependency operation"))?;
     let encoded = std::fs::read_to_string(path)
-        .map_err(|_| ConnectError::unavailable("Identity rate-limit key is unavailable"))?;
+        .map_err(|_| hausweis_service_runtime::unavailable_error("identity", "dependency operation"))?;
     let key_bytes = STANDARD.decode(encoded.trim())
-        .map_err(|_| ConnectError::internal("Identity rate-limit key is invalid"))?;
+        .map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?;
     let mut derivation_input = domain.to_vec();
     derivation_input.extend_from_slice(&key_bytes);
     let derived_key = digest(&SHA256, &derivation_input);
@@ -72,9 +72,9 @@ fn trusted_client_ip(ctx: &RequestContext) -> Result<String, ConnectError> {
     let raw_ip = ctx.header("x-forwarded-for")
         .and_then(|value| value.to_str().ok())
         .filter(|value| !value.contains(',') && value.len() <= 64)
-        .ok_or_else(|| ConnectError::unavailable("client IP could not be established"))?;
+        .ok_or_else(|| hausweis_service_runtime::unavailable_error("identity", "dependency operation"))?;
     canonical_client_ip(raw_ip)
-        .ok_or_else(|| ConnectError::unavailable("client IP could not be established"))
+        .ok_or_else(|| hausweis_service_runtime::unavailable_error("identity", "dependency operation"))
 }
 
 fn canonical_client_ip(raw: &str) -> Option<String> {
@@ -119,10 +119,10 @@ fn hash_password_sync(password: String) -> Result<String, String> {
 }
 
 async fn hash_password(password: String, slots: Arc<tokio::sync::Semaphore>) -> Result<String, ConnectError> {
-    let permit = slots.try_acquire_owned().map_err(|_| ConnectError::unavailable("password processing capacity is busy"))?;
+    let permit = slots.try_acquire_owned().map_err(|_| hausweis_service_runtime::unavailable_error("identity", "dependency operation"))?;
     tokio::task::spawn_blocking(move || { let _permit = permit; hash_password_sync(password) }).await
-        .map_err(|_| ConnectError::internal("password hashing task failed"))?
-        .map_err(|_| ConnectError::internal("password hashing failed"))
+        .map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?
+        .map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))
 }
 
 fn verify_password_sync(password: String, encoded: String) -> bool {
@@ -140,9 +140,9 @@ fn dummy_password_hash() -> &'static str {
 }
 
 async fn verify_password(password: String, encoded: String, slots: Arc<tokio::sync::Semaphore>) -> Result<bool, ConnectError> {
-    let permit = slots.try_acquire_owned().map_err(|_| ConnectError::unavailable("password processing capacity is busy"))?;
+    let permit = slots.try_acquire_owned().map_err(|_| hausweis_service_runtime::unavailable_error("identity", "dependency operation"))?;
     tokio::task::spawn_blocking(move || { let _permit = permit; verify_password_sync(password, encoded) }).await
-        .map_err(|_| ConnectError::internal("password verification task failed"))
+        .map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))
 }
 
 fn signing_key() -> Result<Ed25519KeyPair, String> {
@@ -186,7 +186,7 @@ fn access_token(user_id: &str, session_id: &str) -> Result<(String, Timestamp), 
     let issuer = env::var("IDENTITY_JWT_ISSUER").unwrap_or_else(|_| "https://api.hausweis.local".into());
     let audience = env::var("IDENTITY_JWT_AUDIENCE").unwrap_or_else(|_| "hausweis-api".into());
     let token = sign_access_token_with_session(user_id, &issuer, &audience, expires, Some(session_id))
-        .map_err(|_| ConnectError::unavailable("Identity signing key unavailable"))?;
+        .map_err(|_| hausweis_service_runtime::unavailable_error("identity", "dependency operation"))?;
     Ok((token, Timestamp::from_unix_secs(expires as i64)))
 }
 
@@ -196,35 +196,35 @@ fn outbox_payload(user_id: &str) -> Vec<u8> {
 
 fn decrypt_replacement_refresh_token(envelope: &[u8]) -> Result<String, ConnectError> {
     if envelope.len() < 28 {
-        return Err(ConnectError::internal("stored refresh-token envelope is invalid"));
+        return Err(hausweis_service_runtime::internal_error("identity", "internal operation"));
     }
     let path = env::var("IDENTITY_DELIVERY_ENCRYPTION_KEY_PATH")
-        .map_err(|_| ConnectError::unavailable("refresh-token encryption key is not configured"))?;
+        .map_err(|_| hausweis_service_runtime::unavailable_error("identity", "dependency operation"))?;
     let encoded = std::fs::read_to_string(path)
-        .map_err(|_| ConnectError::unavailable("refresh-token encryption key is unavailable"))?;
+        .map_err(|_| hausweis_service_runtime::unavailable_error("identity", "dependency operation"))?;
     let key_bytes = STANDARD.decode(encoded.trim())
-        .map_err(|_| ConnectError::internal("refresh-token encryption key is invalid"))?;
+        .map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?;
     let key = LessSafeKey::new(UnboundKey::new(&aead::AES_256_GCM, &key_bytes)
-        .map_err(|_| ConnectError::internal("refresh-token encryption key must be 32 bytes"))?);
+        .map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?);
     let nonce = Nonce::try_assume_unique_for_key(&envelope[..12])
-        .map_err(|_| ConnectError::internal("stored refresh-token nonce is invalid"))?;
+        .map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?;
     let mut ciphertext = envelope[12..].to_vec();
     let plaintext = key.open_in_place(nonce, Aad::empty(), &mut ciphertext)
-        .map_err(|_| ConnectError::internal("stored refresh-token envelope cannot be decrypted"))?;
+        .map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?;
     String::from_utf8(plaintext.to_vec())
-        .map_err(|_| ConnectError::internal("stored refresh-token plaintext is invalid"))
+        .map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))
 }
 
 fn encrypt_notification_secret(token: &str) -> Result<Vec<u8>, ConnectError> {
-    let path = env::var("IDENTITY_DELIVERY_ENCRYPTION_KEY_PATH").map_err(|_| ConnectError::unavailable("notification delivery encryption key is not configured"))?;
-    let encoded = std::fs::read_to_string(path).map_err(|_| ConnectError::unavailable("notification delivery encryption key is unavailable"))?;
-    let key_bytes = STANDARD.decode(encoded.trim()).map_err(|_| ConnectError::internal("notification delivery encryption key is invalid"))?;
-    let key = LessSafeKey::new(UnboundKey::new(&aead::AES_256_GCM, &key_bytes).map_err(|_| ConnectError::internal("notification delivery encryption key must be 32 bytes"))?);
+    let path = env::var("IDENTITY_DELIVERY_ENCRYPTION_KEY_PATH").map_err(|_| hausweis_service_runtime::unavailable_error("identity", "dependency operation"))?;
+    let encoded = std::fs::read_to_string(path).map_err(|_| hausweis_service_runtime::unavailable_error("identity", "dependency operation"))?;
+    let key_bytes = STANDARD.decode(encoded.trim()).map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?;
+    let key = LessSafeKey::new(UnboundKey::new(&aead::AES_256_GCM, &key_bytes).map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?);
     let mut nonce_bytes = [0u8; 12];
-    SystemRandom::new().fill(&mut nonce_bytes).map_err(|_| ConnectError::internal("secure random generator unavailable"))?;
+    SystemRandom::new().fill(&mut nonce_bytes).map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?;
     let nonce = Nonce::assume_unique_for_key(nonce_bytes);
     let mut ciphertext = token.as_bytes().to_vec();
-    key.seal_in_place_append_tag(nonce, Aad::empty(), &mut ciphertext).map_err(|_| ConnectError::internal("notification delivery encryption failed"))?;
+    key.seal_in_place_append_tag(nonce, Aad::empty(), &mut ciphertext).map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?;
     let mut envelope = nonce_bytes.to_vec();
     envelope.extend_from_slice(&ciphertext);
     Ok(envelope)
@@ -260,13 +260,12 @@ async fn enqueue_outbox(
 ) -> Result<(), ConnectError> {
     sqlx::query("INSERT INTO outbox_events (id, event_type, event_version, payload) VALUES ($1, $2, 1, $3)")
         .bind(Uuid::new_v4()).bind(event_type).bind(payload).execute(&mut **tx).await
-        .map_err(|e| { tracing::error!(%e, "identity outbox insert failed"); ConnectError::internal("could not persist Identity event") })?;
+        .map_err(|e| { tracing::error!(%e, "identity outbox insert failed"); hausweis_service_runtime::internal_error("identity", "internal operation") })?;
     Ok(())
 }
 
 fn internal_db_error(error: sqlx::Error, context: &'static str) -> ConnectError {
-    tracing::error!(%error, context, "Identity database operation failed");
-    ConnectError::internal("Identity operation failed")
+    hausweis_service_runtime::database_error(error, "identity", context)
 }
 
 #[derive(Clone)]
@@ -310,7 +309,7 @@ impl IdentityServiceImpl {
             .map_err(|e| internal_db_error(e, "register account"))?;
 
         if let Some(user_id) = inserted {
-            let verification_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
+            let verification_token = random_token().map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?;
             let expires_at = now_unix() + VERIFICATION_TOKEN_TTL_HOURS as u64 * 3600;
             sqlx::query("INSERT INTO email_verification_tokens (id,user_id,token_hash,expires_at) VALUES ($1,$2,$3,to_timestamp($4))")
                 .bind(Uuid::new_v4()).bind(user_id).bind(token_hash(&verification_token)).bind(expires_at as i64)
@@ -403,7 +402,7 @@ impl IdentityServiceImpl {
             .bind(&email_fingerprint).bind(&pair_fingerprint).execute(&self.pool).await
             .map_err(|e| internal_db_error(e, "login throttle reset"))?;
         let session_id = Uuid::new_v4();
-        let refresh_token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
+        let refresh_token = random_token().map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?;
         let family_expires_at = now_unix() + REFRESH_TOKEN_TTL_DAYS as u64 * 86_400;
         let (access_token, access_token_expires_at) = access_token(&user_id.to_string(), &session_id.to_string())?;
         let mut tx = self.pool.begin().await.map_err(|e| internal_db_error(e, "login session begin"))?;
@@ -485,7 +484,7 @@ impl IdentityServiceImpl {
         }
 
         let new_id = Uuid::new_v4();
-        let new_refresh = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
+        let new_refresh = random_token().map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?;
         let encrypted_successor = encrypt_notification_secret(&new_refresh)?;
         sqlx::query("INSERT INTO sessions (id,user_id,family_id,refresh_token_hash,expires_at) VALUES ($1,$2,$3,$4,to_timestamp($5))")
             .bind(new_id).bind(user_id).bind(family_id).bind(token_hash(&new_refresh)).bind(family_expires_at)
@@ -557,7 +556,7 @@ impl IdentityServiceImpl {
         sqlx::query("UPDATE accounts SET updated_at=now() WHERE id=$1 AND status=1")
             .bind(user_id).execute(&mut *tx).await
             .map_err(|e| internal_db_error(e, "refresh pending account expiry"))?;
-        let token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
+        let token = random_token().map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?;
         let expires_at = now_unix() + VERIFICATION_TOKEN_TTL_HOURS as u64 * 3600;
         sqlx::query("UPDATE email_verification_tokens SET consumed_at=COALESCE(consumed_at,now()) WHERE user_id=$1 AND consumed_at IS NULL")
             .bind(user_id).execute(&mut *tx).await
@@ -629,7 +628,7 @@ impl IdentityServiceImpl {
             let user_id: Uuid = row.try_get("id").map_err(|e| internal_db_error(e, "password reset user id"))?;
             let recipient: String = row.try_get("email").map_err(|e| internal_db_error(e, "password reset email"))?;
             let display_name: String = row.try_get("display_name").map_err(|e| internal_db_error(e, "password reset display name"))?;
-            let token = random_token().map_err(|_| ConnectError::internal("secure token generation failed"))?;
+            let token = random_token().map_err(|_| hausweis_service_runtime::internal_error("identity", "internal operation"))?;
             let expires_at = now_unix() + RESET_TOKEN_TTL_MINUTES as u64 * 60;
 
             // Do not consume previous reset tokens here. Otherwise anyone who
