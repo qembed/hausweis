@@ -430,7 +430,7 @@ mod tests {
     #[tokio::test]
     async fn oversized_request_body_is_rejected() {
         let app = AxumRouter::new()
-            .route("/", axum::routing::post(|body: Body| async move {
+            .route("/", axum::routing::post(|body: axum::body::Bytes| async move {
                 let _ = body;
                 StatusCode::OK
             }))
