@@ -2,6 +2,7 @@
 pub mod api;
 #[cfg(target_arch = "wasm32")]
 mod app;
+pub mod nav;
 pub mod route;
 pub mod state;
 

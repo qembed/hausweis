@@ -5,9 +5,11 @@
 //! route is *derived* from it by a pure function and is never mirrored into a `Mutable`.
 use std::rc::Rc;
 
-use dominator::{Dom, clone, html, link, routing};
+use dominator::{Dom, DomBuilder, EventOptions, clone, events, html, routing};
 use futures_signals::signal::{Signal, SignalExt};
+use web_sys::HtmlElement;
 
+use crate::nav::{self, Modifiers, NavAction};
 use crate::route::{Route, Section};
 use crate::state::AppState;
 
@@ -17,6 +19,31 @@ fn current_route() -> impl Signal<Item = Route> {
         .signal_cloned()
         .map(|href| Route::from_href(&href))
         .dedupe_cloned()
+}
+
+/// In-app `<a>`: plain click navigates through the router; Ctrl/Cmd/Shift/Alt-click is
+/// left to the browser (new tab/window), and a click on the current page adds no history.
+fn route_link(
+    route: Route,
+    f: impl FnOnce(DomBuilder<HtmlElement>) -> DomBuilder<HtmlElement>,
+) -> Dom {
+    let path = route.to_path();
+    html!("a", {
+        .attr("href", &path)
+        .event_with_options(&EventOptions::preventable(), move |e: events::Click| {
+            let modifiers = Modifiers { ctrl: e.ctrl_key(), shift: e.shift_key(), alt: e.alt_key() };
+            let current = routing::url().get_cloned();
+            match nav::decide(modifiers, &current, &path) {
+                NavAction::LetBrowserHandle => {}
+                NavAction::Ignore => e.prevent_default(),
+                NavAction::Push => {
+                    e.prevent_default();
+                    routing::go_to_url(&path);
+                }
+            }
+        })
+        .apply(f)
+    })
 }
 
 fn is_active(section: Section) -> impl Signal<Item = bool> {
@@ -71,11 +98,14 @@ fn render_nav() -> Dom {
 }
 
 fn render_nav_link(section: Section) -> Dom {
-    link!(section.route().to_path(), {
-        .class("nav-link")
-        .text(section_label(section))
-        .class_signal("active", is_active(section))
-        .attr_signal("aria-current", is_active(section).map(|active| active.then_some("page")))
+    route_link(section.route(), |dom| {
+        dom.class("nav-link")
+            .text(section_label(section))
+            .class_signal("active", is_active(section))
+            .attr_signal(
+                "aria-current",
+                is_active(section).map(|active| active.then_some("page")),
+            )
     })
 }
 
@@ -108,7 +138,9 @@ fn render_page(route: Route, state: &AppState) -> Dom {
         Route::Settings => placeholder("Настройки", None),
         Route::NotFound => page(
             "404 — страница не найдена",
-            vec![link!(Route::Home.to_path(), { .class("nav-link").text("На главную") })],
+            vec![route_link(Route::Home, |dom| {
+                dom.class("nav-link").text("На главную")
+            })],
         ),
     }
 }
