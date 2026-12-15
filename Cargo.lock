@@ -1285,12 +1285,15 @@ name = "hausweis-service-runtime"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
  "connectrpc",
  "hausweis-auth-context",
  "hausweis-rpc",
+ "ring",
  "serde_json",
  "sqlx",
  "tokio",
+ "tower",
  "tracing",
 ]
 
