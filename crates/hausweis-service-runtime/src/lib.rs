@@ -70,9 +70,7 @@ impl RuntimeServiceTrait for RuntimeServiceImpl {
                 message: "database connection is healthy".into(),
                 ..Default::default()
             }),
-            Err(error) => Err(connectrpc::ConnectError::unavailable(format!(
-                "database unavailable: {error}"
-            ))),
+            Err(error) => Err(readiness_unavailable_error(error)),
         }
     }
 }
@@ -155,4 +153,28 @@ pub async fn run_with_routes_and_connect_public_methods(
     tracing::info!(service_name, %address, "starting ConnectRPC domain service");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+fn readiness_unavailable_error(error: sqlx::Error) -> connectrpc::ConnectError {
+    tracing::error!(%error, "database readiness check failed");
+    connectrpc::ConnectError::unavailable("service is not ready")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::readiness_unavailable_error;
+
+    #[test]
+    fn readiness_error_does_not_expose_database_details() {
+        let internal_error = sqlx::Error::Protocol(
+            "connection to postgres://db.internal:5432/hausweis failed".to_owned(),
+        );
+
+        let client_error = readiness_unavailable_error(internal_error).to_string();
+
+        assert!(client_error.contains("service is not ready"));
+        assert!(!client_error.contains("postgres://"));
+        assert!(!client_error.contains("db.internal"));
+        assert!(!client_error.contains("5432"));
+    }
 }
