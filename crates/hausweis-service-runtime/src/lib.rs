@@ -486,6 +486,20 @@ mod tests {
     }
 
     #[test]
+    fn database_error_mapping_does_not_expose_driver_details() {
+        let error = database_error(
+            "postgres://user:password@db.internal:5432/hausweis",
+            "organization",
+            "insert organization",
+        )
+        .to_string();
+        assert!(error.contains("internal server error"));
+        assert!(!error.contains("postgres://"));
+        assert!(!error.contains("password"));
+        assert!(!error.contains("db.internal"));
+    }
+
+    #[test]
     fn unavailable_error_mapping_uses_a_stable_safe_message() {
         let error = unavailable_error("identity", "sign access token").to_string();
         assert!(error.contains("service temporarily unavailable"));
