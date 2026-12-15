@@ -40,6 +40,8 @@
 
 Для каждого RPC контракт должен однозначно определить, что считается конфликтом уникальности, а что — нарушением предварительного условия. Нельзя выбирать code ситуативно для одного и того же класса ошибок.
 
+Shared runtime предоставляет `internal_error`, `database_error` и `unavailable_error`: неожиданные ошибки получают стабильное безопасное сообщение (`INTERNAL` / `internal server error`), временные сбои зависимостей — `UNAVAILABLE` / `service temporarily unavailable`. В логах остаются только статические service/operation labels; raw SQLx/provider error не включается в этот общий путь. Identity, Organization и House Passport используют эти helpers для инфраструктурных и внутренних ошибок. Доменные коды (`INVALID_ARGUMENT`, `NOT_FOUND`, `PERMISSION_DENIED`, `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `ABORTED`, `RESOURCE_EXHAUSTED`) выставляются на уровне RPC там, где известна бизнес-семантика.
+
 ## Required tests
 
 - отсутствие токена, malformed token, неверные signature/issuer/audience, expiry;
