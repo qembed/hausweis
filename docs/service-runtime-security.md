@@ -15,12 +15,13 @@
 
 1. Edge назначает/валидирует request-id и передаёт его downstream. Runtime повторно проверяет формат `x-request-id`; некорректное значение заменяется случайным UUID. Request ID не является credential и не используется для авторизации.
 2. Runtime помещает типизированный `RequestId` в HTTP extensions, возвращает `x-request-id` в ответе и оборачивает полный request lifecycle в `http.request` tracing span с request-id, method, path и итоговым status. Query string не включается в span, чтобы не записывать потенциально чувствительные параметры.
-3. Runtime ограничивает deadline.
-4. Runtime проверяет bearer token и формирует verified user context.
-5. Для internal calls отдельно проверяется workload identity (целевой механизм — mTLS).
-6. Доменный handler выполняет resource-level authorization и бизнес-валидацию.
-7. Runtime преобразует ошибки в единый Connect error envelope и удаляет внутренние детали.
-8. Structured logs содержат request-id, service, method, outcome и latency, но не bearer token, cookies, secret values или raw sensitive payloads.
+3. Runtime ограничивает размер входящего HTTP body значением 1 MiB. Это применяется ко всем маршрутам, включая ConnectRPC.
+4. Runtime задаёт максимальный request deadline 30 секунд. Connect-клиент может передать `Connect-Timeout-Ms`, чтобы запросить более короткий срок; runtime никогда не увеличивает свой максимум. По истечении срока downstream future отменяется, а клиент получает HTTP 504 с Connect error code `deadline_exceeded`. Отмена при разрыве клиентского соединения зависит также от поведения нижележащего HTTP/Connect stack и проверяется deployment/integration тестами.
+5. Runtime проверяет bearer token и формирует verified user context.
+6. Для internal calls отдельно проверяется workload identity (целевой механизм — mTLS).
+7. Доменный handler выполняет resource-level authorization и бизнес-валидацию.
+8. Runtime преобразует ошибки в единый Connect error envelope и удаляет внутренние детали.
+9. Structured logs содержат request-id, service, method, outcome и latency, но не bearer token, cookies, secret values или raw sensitive payloads.
 
 ## Error mapping
 
@@ -48,6 +49,6 @@
 - request-id сохраняется сквозь edge/runtime, доступен handler через `RequestContext::extensions()`, попадает в response header и tracing span;
 - Authorization/Cookie/secret поля redacted в логах;
 - ошибки не раскрывают SQL, stack traces или секреты;
-- body/deadline limits применяются и на edge, и в runtime;
+- runtime ограничивает body до 1 MiB и deadline до 30 секунд; edge-level body/deadline limits также обязательны и проверяются отдельно;
 - domain ACL тестируется независимо от факта валидного JWT;
 - readiness/health не раскрывают connection strings, SQL errors, внутренние адреса или stack traces.
