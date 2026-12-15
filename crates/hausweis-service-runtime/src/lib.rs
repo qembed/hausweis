@@ -315,9 +315,35 @@ pub async fn run_with_routes_and_connect_public_methods(
     Ok(())
 }
 
-fn readiness_unavailable_error(error: sqlx::Error) -> connectrpc::ConnectError {
-    tracing::error!(%error, "database readiness check failed");
-    connectrpc::ConnectError::unavailable("service is not ready")
+/// Maps an unexpected implementation failure to a stable, non-sensitive
+/// Connect error. Only static service/operation labels are emitted to logs.
+pub fn internal_error(service: &'static str, operation: &'static str) -> connectrpc::ConnectError {
+    tracing::error!(service, operation, "internal RPC operation failed");
+    connectrpc::ConnectError::internal("internal server error")
+}
+
+/// Maps a temporary dependency failure without exposing provider or infrastructure
+/// details to the caller.
+pub fn unavailable_error(
+    service: &'static str,
+    operation: &'static str,
+) -> connectrpc::ConnectError {
+    tracing::warn!(service, operation, "RPC dependency is unavailable");
+    connectrpc::ConnectError::unavailable("service temporarily unavailable")
+}
+
+/// Standard mapping for database failures. SQLx error text is deliberately not
+/// logged here because it can contain connection details or query context.
+pub fn database_error<E>(
+    _error: E,
+    service: &'static str,
+    operation: &'static str,
+) -> connectrpc::ConnectError {
+    internal_error(service, operation)
+}
+
+fn readiness_unavailable_error(_error: sqlx::Error) -> connectrpc::ConnectError {
+    unavailable_error("service-runtime", "database readiness")
 }
 
 #[cfg(test)]
@@ -452,6 +478,21 @@ mod tests {
     }
 
     #[test]
+    fn internal_error_mapping_uses_a_stable_safe_message() {
+        let error = internal_error("organization", "insert organization").to_string();
+        assert!(error.contains("internal server error"));
+        assert!(!error.contains("insert organization"));
+        assert!(!error.contains("postgres://"));
+    }
+
+    #[test]
+    fn unavailable_error_mapping_uses_a_stable_safe_message() {
+        let error = unavailable_error("identity", "sign access token").to_string();
+        assert!(error.contains("service temporarily unavailable"));
+        assert!(!error.contains("sign access token"));
+    }
+
+    #[test]
     fn readiness_error_does_not_expose_database_details() {
         let internal_error = sqlx::Error::Protocol(
             "connection to postgres://db.internal:5432/hausweis failed".to_owned(),
@@ -459,7 +500,7 @@ mod tests {
 
         let client_error = readiness_unavailable_error(internal_error).to_string();
 
-        assert!(client_error.contains("service is not ready"));
+        assert!(client_error.contains("service temporarily unavailable"));
         assert!(!client_error.contains("postgres://"));
         assert!(!client_error.contains("db.internal"));
         assert!(!client_error.contains("5432"));
