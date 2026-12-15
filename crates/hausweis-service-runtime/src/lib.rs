@@ -333,8 +333,8 @@ mod tests {
             .await
             .unwrap();
 
-        let response_id = response.headers()["x-request-id"].to_str().unwrap();
-        assert!(Uuid::parse_str(response_id).is_ok());
+        let response_id = response.headers()["x-request-id"].to_str().unwrap().to_owned();
+        assert!(Uuid::parse_str(&response_id).is_ok());
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert_eq!(body.as_ref(), response_id.as_bytes());
     }
