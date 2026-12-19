@@ -27,3 +27,19 @@ web-sys = { version = "=0.3.107", features = [
     "Location",
     "Window",
 ] }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.80"
+web-sys = { version = "=0.3.107", features = [
+    "Document",
+    "Element",
+    "Event",
+    "EventTarget",
+    "History",
+    "HtmlElement",
+    "HtmlInputElement",
+    "HtmlSelectElement",
+    "Location",
+    "Node",
+    "Window",
+] }

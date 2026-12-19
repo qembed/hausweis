@@ -17,15 +17,23 @@ mod ui;
 pub mod usecase;
 
 #[cfg(target_arch = "wasm32")]
+use std::rc::Rc;
+
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
+
+/// Mounts the application into `parent`. Shared by [`start`] and the browser smoke tests.
+/// The handle is only needed to unmount (`Discard`); the top-level app never does.
+#[cfg(target_arch = "wasm32")]
+pub fn mount(parent: &web_sys::Node, context: Rc<state::AppContext>) -> dominator::DomHandle {
+    dominator::append_dom(parent, app::render(context))
+}
 
 /// Composition root: the only place that picks the API provider. Replacing the mock
 /// with a ConnectRPC adapter means changing this function, nothing else.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(start)]
 pub fn start() {
-    use std::rc::Rc;
-
     let query = web_sys::window()
         .and_then(|window| window.location().search().ok())
         .unwrap_or_default();
@@ -37,5 +45,5 @@ pub fn start() {
         notices: Rc::default(),
         api,
     });
-    dominator::append_dom(&dominator::body(), app::render(context));
+    let _ = mount(&dominator::body(), context);
 }

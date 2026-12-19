@@ -123,6 +123,18 @@ jobs:
           test -s dist/index.html
           test -s dist/js/index.js
           ls dist/js/assets/*.wasm
+      - name: Smoke-test the production bundle (starts and renders)
+        working-directory: apps/hausweis-spa/dist
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 >/tmp/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          sleep 2
+          dom=$(google-chrome --headless=new --no-sandbox --disable-gpu \
+            --virtual-time-budget=15000 --dump-dom \
+            "http://127.0.0.1:8080/?mock=success&latency=0")
+          echo "$dom" | grep -q 'class="app"' || { echo "$dom" | head -c 3000; exit 1; }
+          echo "$dom" | grep -q 'Фундамент интерфейса' || { echo "$dom" | head -c 3000; exit 1; }
 
   spa-rust:
     needs: changes
@@ -135,8 +147,28 @@ jobs:
       - run: cargo fmt --package hausweis-spa -- --check
       - run: cargo check -p hausweis-spa --target wasm32-unknown-unknown --locked
       - run: cargo clippy -p hausweis-spa --all-targets --locked -- -D warnings
-      - run: cargo clippy -p hausweis-spa --target wasm32-unknown-unknown --locked -- -D warnings
+      - run: cargo clippy -p hausweis-spa --target wasm32-unknown-unknown --lib --test smoke --locked -- -D warnings
       - run: cargo test -p hausweis-spa --locked
+      - name: Resolve wasm-bindgen version
+        id: wbg
+        run: |
+          echo "version=$(awk '$0 == "name = \"wasm-bindgen\"" { getline; print $3 }' Cargo.lock | tr -d '\"')" >> "$GITHUB_OUTPUT"
+      - name: Cache wasm-bindgen test runner
+        id: wbg-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen-test-runner
+          key: wasm-bindgen-test-runner-${{ steps.wbg.outputs.version }}
+      - name: Install wasm-bindgen test runner
+        if: steps.wbg-cache.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version "${{ steps.wbg.outputs.version }}" --locked
+      - name: Browser smoke tests (headless Chrome)
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
+          WASM_BINDGEN_TEST_TIMEOUT: "120"
+        run: |
+          export CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver"
+          cargo test -p hausweis-spa --target wasm32-unknown-unknown --test smoke --locked
 
   rust:
     needs: changes
