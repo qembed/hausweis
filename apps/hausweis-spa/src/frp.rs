@@ -1,12 +1,46 @@
-//! Effect plumbing: task ownership and the timer. Pure code never uses this.
+//! Effect plumbing (task ownership, timer, deadline) and small signal operators.
 use std::{
     any::Any,
     future::{Future, poll_fn},
-    pin::pin,
-    task::Poll,
+    pin::{Pin, pin},
+    task::{Context, Poll},
 };
 
-use futures_signals::cancelable_future;
+use futures_signals::{cancelable_future, signal::Signal};
+
+/// Signal that drops the first value of `S` and then mirrors it. The "already skipped"
+/// bit is internal operator state, exactly like the one inside `dedupe`.
+pub struct SkipFirst<S> {
+    inner: Pin<Box<S>>,
+    skipped: bool,
+}
+
+impl<S: Signal> Signal for SkipFirst<S> {
+    type Item = S::Item;
+
+    fn poll_change(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        match self.inner.as_mut().poll_change(cx) {
+            // Poll again after discarding it, so the inner signal registers the waker.
+            Poll::Ready(Some(_)) if !self.skipped => {
+                self.skipped = true;
+                self.poll_change(cx)
+            }
+            other => other,
+        }
+    }
+}
+
+pub trait SignalSkipExt: Signal + Sized {
+    /// Ignores the initial value, reacting only to later changes.
+    fn skip_first(self) -> SkipFirst<Self> {
+        SkipFirst {
+            inner: Box::pin(self),
+            skipped: false,
+        }
+    }
+}
+
+impl<S: Signal> SignalSkipExt for S {}
 
 /// Owns a running async effect: dropping the `Task` cancels it. Models keep their
 /// tasks in a field, so an effect lives exactly as long as the screen that started it.
@@ -95,9 +129,27 @@ pub async fn sleep(_ms: u32) {}
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    use std::future::{pending, ready};
+    use std::{
+        future::{pending, ready},
+        task::Waker,
+    };
+
+    use futures_signals::signal::Mutable;
 
     use super::*;
+
+    #[test]
+    fn skip_first_ignores_only_the_initial_value() {
+        let source = Mutable::new(1);
+        let mut signal = pin!(source.signal().skip_first());
+        let mut cx = Context::from_waker(Waker::noop());
+
+        assert_eq!(signal.as_mut().poll_change(&mut cx), Poll::Pending);
+        source.set(2);
+        assert_eq!(signal.as_mut().poll_change(&mut cx), Poll::Ready(Some(2)));
+        source.set(3);
+        assert_eq!(signal.as_mut().poll_change(&mut cx), Poll::Ready(Some(3)));
+    }
 
     #[test]
     fn a_ready_future_wins_over_the_deadline() {

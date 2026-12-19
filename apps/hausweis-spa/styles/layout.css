@@ -86,6 +86,13 @@
   width: min(26rem, calc(100vw - 2 * var(--space-4)));
 }
 
+/* Wide screens (--bp-lg): roomier sidebar and content. */
+@media (min-width: 64rem) {
+  .app { grid-template-columns: calc(var(--sidebar-width) + var(--space-5)) minmax(0, 1fr); }
+  .sidebar { padding: var(--space-6) var(--space-5); }
+  .outlet { padding-top: var(--space-7); padding-bottom: var(--space-7); }
+}
+
 @media (max-width: 48rem) {
   .app { grid-template-columns: minmax(0, 1fr); }
   .sidebar {

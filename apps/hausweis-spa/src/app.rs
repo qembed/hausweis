@@ -6,14 +6,16 @@
 //! route is *derived* from it by a pure function and is never mirrored into a `Mutable`.
 use std::rc::Rc;
 
-use dominator::{Dom, events, html, routing};
+use dominator::{Dom, events, html, routing, with_node};
 use futures_signals::{
     signal::{Mutable, Signal, SignalExt},
     signal_vec::SignalVecExt,
 };
 
 use crate::{
-    pages,
+    frp::SignalSkipExt,
+    page_meta::{document_title, section_label},
+    pages, platform,
     route::{Route, Section},
     state::{AppContext, Notice, NoticeKind, Notices},
     ui::{Tone, Variant, alert, button, card, empty_state, modal, route_link},
@@ -31,21 +33,16 @@ fn is_active(section: Section) -> impl Signal<Item = bool> {
     current_route().map(move |route| route.section() == Some(section))
 }
 
-fn section_label(section: Section) -> &'static str {
-    match section {
-        Section::Home => "Главная",
-        Section::Dashboard => "Dashboard",
-        Section::Organizations => "Организации",
-        Section::Profile => "Профиль",
-        Section::Settings => "Настройки",
-    }
-}
-
 pub fn render(ctx: Rc<AppContext>) -> Dom {
     let about_mock = Mutable::new(false);
 
     html!("div", {
         .class("app")
+        // Tab title follows the route. The effect lives as long as the shell does.
+        .future(current_route().for_each(|route| {
+            platform::set_document_title(&document_title(&route));
+            async {}
+        }))
         .children([
             html!("a", {
                 .class("skip-link")
@@ -61,6 +58,14 @@ pub fn render(ctx: Rc<AppContext>) -> Dom {
                         .class("outlet")
                         .attr("id", "main")
                         .attr("tabindex", "-1")
+                        // After a client-side navigation (not the first render) focus moves
+                        // to the content, so keyboard and screen-reader users follow the route.
+                        .with_node!(main => {
+                            .future(current_route().skip_first().for_each(move |_| {
+                                let _ = main.focus();
+                                async {}
+                            }))
+                        })
                         .child_signal(current_route().map({
                             let ctx = ctx.clone();
                             move |route| Some(render_page(route, &ctx))

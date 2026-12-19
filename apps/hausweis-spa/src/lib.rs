@@ -5,8 +5,11 @@ mod app;
 pub mod domain;
 pub mod frp;
 pub mod nav;
+pub mod page_meta;
 #[cfg(target_arch = "wasm32")]
 mod pages;
+#[cfg(target_arch = "wasm32")]
+mod platform;
 pub mod route;
 pub mod state;
 #[cfg(target_arch = "wasm32")]
