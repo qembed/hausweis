@@ -394,8 +394,7 @@ fn not_found() -> ConnectError {
 }
 
 fn db_error(error: impl std::fmt::Display) -> ConnectError {
-    tracing::error!(%error, "House Passport database operation failed");
-    ConnectError::internal("House Passport operation failed")
+    hausweis_service_runtime::database_error(error, "house-passport", "database operation")
 }
 
 fn timestamp(value: chrono::DateTime<chrono::Utc>) -> Timestamp {

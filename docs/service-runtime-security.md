@@ -20,7 +20,7 @@
 5. Runtime проверяет bearer token и формирует verified user context.
 6. Для internal calls отдельно проверяется workload identity (целевой механизм — mTLS).
 7. Доменный handler выполняет resource-level authorization и бизнес-валидацию.
-8. Runtime преобразует ошибки в единый Connect error envelope и удаляет внутренние детали.
+8. RPC handlers используют shared error-mapping helpers для безопасных `INTERNAL`/`UNAVAILABLE`; ConnectRPC сериализует возвращённый `ConnectError` в стандартный envelope.
 9. Structured logs содержат request-id, service, method, outcome и latency, но не bearer token, cookies, secret values или raw sensitive payloads.
 
 ## Error mapping
@@ -39,6 +39,8 @@
 | Неожиданная внутренняя ошибка | INTERNAL с безопасным сообщением |
 
 Для каждого RPC контракт должен однозначно определить, что считается конфликтом уникальности, а что — нарушением предварительного условия. Нельзя выбирать code ситуативно для одного и того же класса ошибок.
+
+Shared runtime предоставляет `internal_error`, `database_error` и `unavailable_error`: неожиданные ошибки получают стабильное безопасное сообщение (`INTERNAL` / `internal server error`), временные сбои зависимостей — `UNAVAILABLE` / `service temporarily unavailable`. В логах остаются только статические service/operation labels; raw SQLx/provider error не включается в этот общий путь. Identity, Organization и House Passport используют эти helpers для инфраструктурных и внутренних ошибок. Доменные коды (`INVALID_ARGUMENT`, `NOT_FOUND`, `PERMISSION_DENIED`, `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `ABORTED`, `RESOURCE_EXHAUSTED`) выставляются на уровне RPC там, где известна бизнес-семантика.
 
 ## Required tests
 
