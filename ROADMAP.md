@@ -10,6 +10,11 @@
 - Temporal OSS отвечает за durable workflows; PostgreSQL — основное транзакционное хранилище.
 - Написание и локальное тестирование RPC не означает разрешение на его публикацию. Public RPC допускается экспонировать только после выполнения security gate из ADR-0024 и [матрицы baseline](docs/security-baseline-status.md).
 
+## Ближайшая последовательность
+1. Завершить аудит и унификацию Connect error mapping во всех RPC-сервисах.
+2. Добавить contract tests для каждого публичного RPC: успешные сценарии, validation, authentication/authorization, domain errors и safe infrastructure errors.
+3. Проверить public RPC exposure против security gate; не публиковать незавершённые методы.
+
 ## Этапы
 | Этап | Содержание | Состояние |
 |---|---|---|
