@@ -38,3 +38,8 @@
 - До закрытия обязательных пунктов service runtime baseline новые RPC не публикуются на public listener.
 - SPA/frontend implementation и frontend-specific token storage здесь намеренно не оцениваются: это отдельная работа и отдельная зона ответственности.
 - Изменение статуса допускается только со ссылкой на PR/commit и тест или deployment evidence.
+
+
+## ConnectRPC error mapping audit
+
+The shared runtime mapping (`internal_error`, `unavailable_error`, `database_error`) is used by Identity, Organization, and House Passport services. House Passport's remaining internal failures now use the shared safe `INTERNAL` mapping. Access Control currently exposes no RPC handlers; its crate contains migration support only. Public RPC contract tests remain a separate follow-up and are not considered complete by this audit.
