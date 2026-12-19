@@ -25,6 +25,8 @@ pub enum Scenario {
     Error,
     /// The first call of each operation fails, later calls succeed (demonstrates retry).
     Flaky,
+    /// Operations never complete: exercises the client-side deadline ([`ApiError::Timeout`]).
+    Hang,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,7 +45,7 @@ impl Default for MockConfig {
 }
 
 impl MockConfig {
-    /// Parses `?mock=success|empty|error|flaky&latency=<ms>`; unknown input falls
+    /// Parses `?mock=success|empty|error|flaky|hang&latency=<ms>`; unknown input falls
     /// back to defaults.
     pub fn from_query(query: &str) -> Self {
         let mut config = Self::default();
@@ -53,6 +55,7 @@ impl MockConfig {
                 Some(("mock", "empty")) => config.scenario = Scenario::Empty,
                 Some(("mock", "error")) => config.scenario = Scenario::Error,
                 Some(("mock", "flaky")) => config.scenario = Scenario::Flaky,
+                Some(("mock", "hang")) => config.scenario = Scenario::Hang,
                 Some(("latency", ms)) => {
                     if let Ok(ms) = ms.parse::<u32>() {
                         config.latency_ms = ms.min(MAX_LATENCY_MS);
@@ -98,6 +101,10 @@ impl MockOrganizationApi {
         sleep(self.config.latency_ms).await;
         match self.config.scenario {
             Scenario::Error => Err(ApiError::Unavailable),
+            Scenario::Hang => {
+                std::future::pending::<()>().await;
+                Ok(())
+            }
             Scenario::Flaky if self.flaked.get() & op as u8 == 0 => {
                 self.flaked.set(self.flaked.get() | op as u8);
                 Err(ApiError::Unavailable)

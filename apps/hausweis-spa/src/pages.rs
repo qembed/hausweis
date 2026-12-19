@@ -269,7 +269,7 @@ fn failure_alert(model: &Rc<CreateOrganization>, error: ApiError) -> Dom {
     alert(
         Tone::Danger,
         "Не удалось создать организацию",
-        error.user_message(),
+        error.user_message_for_write(),
         if error.is_retryable() {
             let model = model.clone();
             vec![retry_button(move || model.submit())]

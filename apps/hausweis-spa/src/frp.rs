@@ -1,5 +1,10 @@
 //! Effect plumbing: task ownership and the timer. Pure code never uses this.
-use std::{any::Any, future::Future};
+use std::{
+    any::Any,
+    future::{Future, poll_fn},
+    pin::pin,
+    task::Poll,
+};
 
 use futures_signals::cancelable_future;
 
@@ -50,6 +55,23 @@ pub fn block_on<T>(future: impl Future<Output = T>) -> T {
     }
 }
 
+/// The deadline passed before the future completed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Elapsed;
+
+/// Completes with the future's output, or with [`Elapsed`] once `ms` have passed.
+/// On timeout the future is dropped, which cancels it. The future is polled first, so
+/// one that is already ready always wins (also on native builds, where `sleep` is instant).
+pub async fn timeout<T>(ms: u32, future: impl Future<Output = T>) -> Result<T, Elapsed> {
+    let mut future = pin!(future);
+    let mut deadline = pin!(sleep(ms));
+    poll_fn(move |cx| match future.as_mut().poll(cx) {
+        Poll::Ready(value) => Poll::Ready(Ok(value)),
+        Poll::Pending => deadline.as_mut().poll(cx).map(|()| Err(Elapsed)),
+    })
+    .await
+}
+
 #[cfg(target_arch = "wasm32")]
 pub async fn sleep(ms: u32) {
     if ms == 0 {
@@ -70,3 +92,20 @@ pub async fn sleep(ms: u32) {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn sleep(_ms: u32) {}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use std::future::{pending, ready};
+
+    use super::*;
+
+    #[test]
+    fn a_ready_future_wins_over_the_deadline() {
+        assert_eq!(block_on(timeout(10, ready(7))), Ok(7));
+    }
+
+    #[test]
+    fn a_pending_future_is_cut_off_by_the_deadline() {
+        assert_eq!(block_on(timeout(10, pending::<()>())), Err(Elapsed));
+    }
+}

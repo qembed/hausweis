@@ -3,7 +3,7 @@
 //! effect never outlives the screen unless it is explicitly detached.
 //!
 //! Models never touch the DOM and depend on the API *port*, not on a provider.
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, future::Future, rc::Rc};
 
 use futures_signals::{
     map_ref,
@@ -16,9 +16,21 @@ use crate::{
         FormErrors, NewOrganization, Organization, OrganizationId, OrganizationKind,
         filter_organizations, validate,
     },
-    frp::{Task, spawn, spawn_detached},
+    frp::{Task, spawn, spawn_detached, timeout},
     state::{NoticeKind, Notices},
 };
+
+/// Deadline of every API call. A hung request must not leave a screen in
+/// `Loading`/`Submitting` forever: it ends as the retryable [`ApiError::Timeout`].
+pub const REQUEST_TIMEOUT_MS: u32 = 10_000;
+
+async fn within_deadline<T>(
+    call: impl Future<Output = Result<T, ApiError>>,
+) -> Result<T, ApiError> {
+    timeout(REQUEST_TIMEOUT_MS, call)
+        .await
+        .unwrap_or(Err(ApiError::Timeout))
+}
 
 /// Lifecycle of one data load. "Empty" is not a state: it is derived from the data.
 #[derive(Clone, Debug, PartialEq)]
@@ -88,7 +100,7 @@ impl OrganizationList {
         self.load.set(Load::Loading);
         let (api, load) = (self.api.clone(), self.load.clone());
         let task = spawn(async move {
-            load.set(match api.list_organizations().await {
+            load.set(match within_deadline(api.list_organizations()).await {
                 Ok(all) => Load::Ready(Rc::new(all)),
                 Err(error) => Load::Failed(error),
             });
@@ -136,7 +148,7 @@ impl OrganizationDetail {
         self.load.set(Load::Loading);
         let (api, load, id) = (self.api.clone(), self.load.clone(), self.id.clone());
         let task = spawn(async move {
-            load.set(match api.get_organization(&id).await {
+            load.set(match within_deadline(api.get_organization(&id)).await {
                 Ok(organization) => Load::Ready(organization),
                 Err(error) => Load::Failed(error),
             });
@@ -264,7 +276,7 @@ async fn submit_effect(
     phase: Mutable<CreatePhase>,
     new: NewOrganization,
 ) {
-    match api.create_organization(new).await {
+    match within_deadline(api.create_organization(new)).await {
         Ok(organization) => {
             notices.push(
                 NoticeKind::Success,
@@ -278,7 +290,10 @@ async fn submit_effect(
         Err(error) => {
             notices.push(
                 NoticeKind::Error,
-                format!("Не удалось создать организацию. {}", error.user_message()),
+                format!(
+                    "Не удалось создать организацию. {}",
+                    error.user_message_for_write()
+                ),
             );
             phase.set(CreatePhase::Failed(error));
         }
@@ -360,6 +375,18 @@ mod tests {
     }
 
     #[test]
+    fn hung_loads_end_in_a_retryable_timeout() {
+        let list = OrganizationList::new(api(Scenario::Hang));
+        assert_eq!(*list.load.lock_ref(), Load::Failed(ApiError::Timeout));
+
+        let id = OrganizationId::parse("org-0001").unwrap();
+        let detail = OrganizationDetail::new(api(Scenario::Hang), id);
+        assert_eq!(*detail.load.lock_ref(), Load::Failed(ApiError::Timeout));
+
+        assert!(ApiError::Timeout.is_retryable());
+    }
+
+    #[test]
     fn reset_filters_clears_both() {
         let model = OrganizationList::new(api(Scenario::Success));
         model.query.set("x".into());
@@ -431,6 +458,21 @@ mod tests {
         assert_eq!(notices.snapshot()[0].kind, NoticeKind::Error);
         form.submit();
         assert!(matches!(&*form.phase.lock_ref(), CreatePhase::Created(_)));
+    }
+
+    #[test]
+    fn hung_submit_times_out_and_warns_that_the_result_is_unknown() {
+        let (form, notices) = form(Scenario::Hang);
+        form.name.set("Новая".into());
+        form.kind.set(Some(OrganizationKind::Company));
+        form.submit();
+        assert_eq!(
+            *form.phase.lock_ref(),
+            CreatePhase::Failed(ApiError::Timeout)
+        );
+        let notice = &notices.snapshot()[0];
+        assert_eq!(notice.kind, NoticeKind::Error);
+        assert!(notice.text.contains("проверьте результат перед повтором"));
     }
 
     #[test]
