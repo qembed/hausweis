@@ -434,8 +434,9 @@ fn to_proto(row: &sqlx::postgres::PgRow) -> Result<HousePassport, ConnectError> 
             7 => PassportLifecycleStage::PASSPORT_LIFECYCLE_STAGE_COMPLETION,
             8 => PassportLifecycleStage::PASSPORT_LIFECYCLE_STAGE_COMPLETED,
             _ => {
-                return Err(ConnectError::internal(
-                    "invalid lifecycle stage in database",
+                return Err(hausweis_service_runtime::internal_error(
+                    "house-passport",
+                    "decode lifecycle stage",
                 ));
             }
         }
@@ -466,7 +467,7 @@ async fn enqueue_event(
     .encode_to_vec();
     sqlx::query("INSERT INTO outbox_events (id,aggregate_id,aggregate_version,event_type,event_version,payload) VALUES ($1,$2,$3,$4,1,$5)")
         .bind(Uuid::new_v4())
-        .bind(Uuid::parse_str(&passport.passport_id).map_err(|_| ConnectError::internal("invalid passport id in event"))?)
+        .bind(Uuid::parse_str(&passport.passport_id).map_err(|_| hausweis_service_runtime::internal_error("house-passport", "encode outbox event"))?)
         .bind(passport.version as i64)
         .bind(event_type)
         .bind(payload)
