@@ -25,6 +25,7 @@ jobs:
       notification_worker: ${{ steps.filter.outputs.notification_worker }}
       spa: ${{ steps.filter.outputs.spa }}
       construction_project: ${{ steps.filter.outputs.construction_project }}
+      project_documents: ${{ steps.filter.outputs.project_documents }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,6 +78,11 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'crates/hausweis-notification-provider/**'
+            project_documents:
+              - 'services/project-documents-service/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.github/workflows/ci.yml'
             construction_project:
               - 'services/construction-project-service/**'
               - 'proto/hausweis/construction_project/**'
@@ -315,6 +321,28 @@ jobs:
       - name: Collect Compose logs on failure
         if: failure()
         run: docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml logs --no-color
+
+  project-documents-rust:
+    needs: changes
+    if: needs.changes.outputs.project_documents == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install
+      - run: cargo fmt --package hausweis-project-documents-service -- --check
+      - run: cargo check -p hausweis-project-documents-service --locked
+      - run: cargo clippy -p hausweis-project-documents-service --all-targets --locked -- -D warnings
+      - run: cargo test -p hausweis-project-documents-service --locked
+      - name: Validate Project Documents PostgreSQL migration
+        run: |
+          docker run -d --name project-documents-postgres -e POSTGRES_PASSWORD=ci -p 5432:5432 postgres:18.7-bookworm
+          for attempt in $(seq 1 30); do
+            docker exec project-documents-postgres pg_isready -U postgres && break
+            sleep 2
+          done
+          docker exec -i project-documents-postgres psql -U postgres -v ON_ERROR_STOP=1 < services/project-documents-service/migrations/0001_project_documents.sql
+          docker exec project-documents-postgres psql -U postgres -v ON_ERROR_STOP=1 -c '\\dt'
 
   passport-contracts:
     needs: changes
