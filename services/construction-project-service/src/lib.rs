@@ -234,7 +234,7 @@ impl ConstructionProjectService for ConstructionProjectServiceImpl {
             idempotency_key: request.idempotency_key.to_string(),
             display_name: request.display_name.to_string(),
             house_profile: request.house_profile,
-            site: request.site.as_option().cloned().into(),
+            site: request.site.as_option().map(|site| site.to_owned_message()).into(),
             ..Default::default()
         };
         self.create(Self::actor(&context)?, request).await
@@ -257,7 +257,7 @@ impl ConstructionProjectService for ConstructionProjectServiceImpl {
             change_reason: request.change_reason.to_string(),
             display_name: request.display_name.to_string(),
             house_profile: request.house_profile,
-            site: request.site.as_option().cloned().into(),
+            site: request.site.as_option().map(|site| site.to_owned_message()).into(),
             ..Default::default()
         };
         self.publish_baseline(Self::actor(&context)?, request).await
