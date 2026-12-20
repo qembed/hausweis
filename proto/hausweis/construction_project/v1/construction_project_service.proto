@@ -28,8 +28,9 @@ message ProjectSite {
   string cadastral_designation = 2;
   string address = 3;
   string municipality = 4;
-  optional double latitude = 5;
-  optional double longitude = 6;
+  double latitude = 5;
+  double longitude = 6;
+  bool coordinates_present = 7;
 }
 
 message ProjectBaseline {
