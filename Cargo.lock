@@ -1294,6 +1294,7 @@ name = "hausweis-project-documents-service"
 version = "0.1.0"
 dependencies = [
  "ring",
+ "tokio",
  "uuid",
 ]
 
