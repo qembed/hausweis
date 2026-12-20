@@ -48,7 +48,9 @@
 
 ## Продуктовые спецификации
 
-- [Construction Stage Catalogue v0.1](docs/product/construction-stage-catalogue.md) — жизненный цикл дома, этапы ST-00…ST-16, checkpoints, hold points, evidence и правила приёмки.\n- [Stage Risk Matrix v1](docs/product/stage-risk-matrix-v1.md) — L×S×D risk scoring, R1/R2/R3, override-триггеры, abstention и обязательная экспертная эскалация.\n- [Latvian Compliance Source Register v0.1](docs/product/latvian-compliance-source-register-v0.1.md) — начальный каталог официальных нормативных источников, BIS, применимости и процесса версионирования требований.
+- [Construction Stage Catalogue v0.1](docs/product/construction-stage-catalogue.md) — жизненный цикл дома, этапы ST-00…ST-16, checkpoints, hold points, evidence и правила приёмки.
+- [Stage Risk Matrix v1](docs/product/stage-risk-matrix-v1.md) — L×S×D risk scoring, R1/R2/R3, override-триггеры, abstention и обязательная экспертная эскалация.
+- [Latvian Compliance Source Register v0.1](docs/product/latvian-compliance-source-register-v0.1.md) — начальный каталог официальных нормативных источников, BIS, применимости и процесса версионирования требований.
 
 ## Доменные контексты (логические границы)
 
