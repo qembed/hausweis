@@ -31,6 +31,12 @@ CREATE TABLE project_baselines (
     CHECK (cadastral_designation <> '' OR address <> '' OR latitude IS NOT NULL)
 );
 
+ALTER TABLE construction_projects
+    ADD CONSTRAINT construction_projects_current_baseline_fk
+    FOREIGN KEY (id, current_baseline_version)
+    REFERENCES project_baselines(project_id, version)
+    DEFERRABLE INITIALLY DEFERRED;
+
 CREATE TABLE project_idempotency_keys (
     owner_user_id uuid NOT NULL,
     idempotency_key text NOT NULL CHECK (char_length(idempotency_key) BETWEEN 1 AND 128),
