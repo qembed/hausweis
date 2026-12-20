@@ -48,9 +48,9 @@ impl ConstructionProjectServiceImpl {
     ) -> ServiceResult<CreateConstructionProjectResponse> {
         let display_name = validate_display_name(&request.display_name)?;
         let profile = validate_house_profile(request.house_profile.to_i32())?;
-        let site = validate_site(request.site.as_option().ok_or_else(|| {
+        let site = validate_site(request.site.as_option().cloned().ok_or_else(|| {
             ConnectError::invalid_argument("site is required")
-        })?.clone())?;
+        })?)?;
         let key = request.idempotency_key.trim();
         if key.is_empty() || key.len() > 128 {
             return Err(ConnectError::invalid_argument("idempotency_key must be between 1 and 128 bytes"));
@@ -170,7 +170,7 @@ impl ConstructionProjectServiceImpl {
         }
         let display_name = validate_display_name(&request.display_name)?;
         let profile = validate_house_profile(request.house_profile.to_i32())?;
-        let site = validate_site(request.site.as_option().ok_or_else(|| ConnectError::invalid_argument("site is required"))?.clone())?;
+        let site = validate_site(request.site.as_option().cloned().ok_or_else(|| ConnectError::invalid_argument("site is required"))?)?;
         let mut tx = self.pool.begin().await.map_err(db_error)?;
         let current = sqlx::query("SELECT * FROM construction_projects WHERE id=$1 AND owner_user_id=$2 FOR UPDATE")
             .bind(id).bind(owner).fetch_optional(&mut *tx).await.map_err(db_error)?;
