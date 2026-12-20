@@ -218,16 +218,37 @@ impl ConstructionProjectServiceImpl {
 #[allow(refining_impl_trait)]
 impl ConstructionProjectService for ConstructionProjectServiceImpl {
     async fn create_construction_project(&self, context: RequestContext, request: ServiceRequest<'_, CreateConstructionProjectRequest>) -> ServiceResult<CreateConstructionProjectResponse> {
-        self.create(Self::actor(&context)?, request.into_inner()).await
+        let request = CreateConstructionProjectRequest {
+            idempotency_key: request.idempotency_key.to_string(),
+            display_name: request.display_name.to_string(),
+            house_profile: request.house_profile,
+            site: request.site.as_option().cloned().into(),
+            ..Default::default()
+        };
+        self.create(Self::actor(&context)?, request).await
     }
     async fn get_construction_project(&self, context: RequestContext, request: ServiceRequest<'_, GetConstructionProjectRequest>) -> ServiceResult<GetConstructionProjectResponse> {
         self.get(Self::actor(&context)?, &request.project_id).await
     }
     async fn list_my_construction_projects(&self, context: RequestContext, request: ServiceRequest<'_, ListMyConstructionProjectsRequest>) -> ServiceResult<ListMyConstructionProjectsResponse> {
-        self.list(Self::actor(&context)?, request.into_inner()).await
+        let request = ListMyConstructionProjectsRequest {
+            page_size: request.page_size,
+            page_token: request.page_token.to_string(),
+            ..Default::default()
+        };
+        self.list(Self::actor(&context)?, request).await
     }
     async fn publish_project_baseline(&self, context: RequestContext, request: ServiceRequest<'_, PublishProjectBaselineRequest>) -> ServiceResult<PublishProjectBaselineResponse> {
-        self.publish_baseline(Self::actor(&context)?, request.into_inner()).await
+        let request = PublishProjectBaselineRequest {
+            project_id: request.project_id.to_string(),
+            expected_current_version: request.expected_current_version,
+            change_reason: request.change_reason.to_string(),
+            display_name: request.display_name.to_string(),
+            house_profile: request.house_profile,
+            site: request.site.as_option().cloned().into(),
+            ..Default::default()
+        };
+        self.publish_baseline(Self::actor(&context)?, request).await
     }
     async fn get_project_baseline(&self, context: RequestContext, request: ServiceRequest<'_, GetProjectBaselineRequest>) -> ServiceResult<GetProjectBaselineResponse> {
         self.get_baseline(Self::actor(&context)?, &request.project_id, request.version).await
