@@ -1,5 +1,5 @@
 //! Application-level facts only; derived UI values are never stored here.
-use std::{cell::Cell, rc::Rc};
+use std::rc::Rc;
 
 use futures_signals::signal_vec::{MutableVec, SignalVec};
 
@@ -36,14 +36,20 @@ pub struct Notice {
 #[derive(Default)]
 pub struct Notices {
     items: MutableVec<Notice>,
-    next_id: Cell<u32>,
 }
 
 impl Notices {
+    /// The id is derived from the live notices (highest + 1), so the queue is the only
+    /// state. Ids are unique among live notices; an id may return after its notice was
+    /// dismissed, which is harmless because a dismissed notice is gone from the DOM.
     pub fn push(&self, kind: NoticeKind, text: impl Into<String>) {
-        let id = self.next_id.get();
-        self.next_id.set(id + 1);
-        self.items.lock_mut().push_cloned(Notice {
+        let mut items = self.items.lock_mut();
+        let id = items
+            .iter()
+            .map(|notice| notice.id)
+            .max()
+            .map_or(0, |max| max + 1);
+        items.push_cloned(Notice {
             id,
             kind,
             text: text.into(),
@@ -91,9 +97,27 @@ mod tests {
             snapshot.iter().map(|n| n.text.as_str()).collect::<Vec<_>>(),
             ["two", "three"]
         );
-        assert_eq!(snapshot[1].id, 2, "ids are never reused");
+        assert_eq!(snapshot[1].id, 2, "a new id never collides with a live one");
 
         notices.dismiss(99);
         assert_eq!(notices.snapshot().len(), 2);
+    }
+
+    #[test]
+    fn ids_stay_unique_among_live_notices_after_any_dismissal() {
+        let notices = Notices::default();
+        for text in ["a", "b", "c"] {
+            notices.push(NoticeKind::Success, text);
+        }
+        notices.dismiss(1);
+        notices.push(NoticeKind::Error, "d");
+        notices.dismiss(3);
+        notices.push(NoticeKind::Error, "e");
+
+        let mut ids: Vec<u32> = notices.snapshot().iter().map(|n| n.id).collect();
+        let live = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), live);
     }
 }
