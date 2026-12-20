@@ -48,6 +48,7 @@
 
 ## Архитектурные спецификации
 
+- [SPA API Contract Foundation v0.1](docs/architecture/spa-api-contract-foundation-v0.1.md) — каталог Protobuf/ConnectRPC API, статусы готовности RPC, browser transport/error/auth semantics и интеграционный handoff; проектируется параллельно с P3.1 без изменений SPA.
 - [ADR-0026: Object Storage for Project Documents and Evidence](docs/adr/0026-object-storage-for-project-documents-and-evidence.md) — provider-neutral S3-compatible storage, private quarantine/clean namespaces, short-lived upload/download capabilities, malware scanning, integrity, retention and EU residency gates.
 - [Project Documents Service Specification v0.1](docs/architecture/project-documents-service-specification-v0.1.md) — P3.1 domain model, RPC surface, upload lifecycle, authorization, persistence, scanning and test plan.
 
