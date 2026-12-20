@@ -53,6 +53,7 @@
 - [Latvian Compliance Source Register v0.1](docs/product/latvian-compliance-source-register-v0.1.md) — начальный каталог официальных нормативных источников, BIS, применимости и процесса версионирования требований.
 - [Pilot House Profile v0.1](docs/product/pilot-house-profile-v0.1.md) — предлагаемый baseline индивидуального дома для первого пилота, ограничения scope, инженерные гипотезы и критерии экспертной валидации.
 - [Pilot Checkpoint & Evidence Matrix v0.1](docs/product/pilot-checkpoint-evidence-matrix-v0.1.md) — пилотные контрольные события PH-00…PH-14, evidence provenance, Hold Point policy, роли reviewers и AI abstention.
+- [Construction Requirements Traceability Model v0.1](docs/product/construction-requirements-traceability-model-v0.1.md) — цепочка source edition/provision → requirement → applicability → project rule → checkpoint/evidence → authorized decision → Passport event.
 
 ## Доменные контексты (логические границы)
 
