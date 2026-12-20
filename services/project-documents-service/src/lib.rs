@@ -1,4 +1,4 @@
-use ring::digest::{digest, SHA256};
+use ring::digest::{SHA256, digest};
 use uuid::Uuid;
 
 pub const MAX_UPLOAD_BYTES: u64 = 100 * 1024 * 1024;
@@ -46,7 +46,10 @@ impl UploadState {
     }
 
     pub fn is_terminal(self) -> bool {
-        matches!(self, Self::Completed | Self::Expired | Self::Rejected | Self::Failed)
+        matches!(
+            self,
+            Self::Completed | Self::Expired | Self::Rejected | Self::Failed
+        )
     }
 }
 
@@ -88,17 +91,19 @@ pub fn validate_new_document(input: &NewDocumentMetadata) -> Result<(), &'static
         return Err("expected_size_bytes is outside the permitted range");
     }
     let media_type = input.declared_media_type.trim().to_ascii_lowercase();
-    if !matches!(media_type.as_str(), "application/pdf" | "image/jpeg" | "image/png") {
+    if !matches!(
+        media_type.as_str(),
+        "application/pdf" | "image/jpeg" | "image/png"
+    ) {
         return Err("declared_media_type is unsupported");
     }
-    if let Some(checksum) = &input.expected_sha256 {
-        if checksum.len() != 64
+    if let Some(checksum) = &input.expected_sha256
+        && (checksum.len() != 64
             || !checksum
                 .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
-            return Err("expected_sha256 must be 64 lowercase hexadecimal characters");
-        }
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+    {
+        return Err("expected_sha256 must be 64 lowercase hexadecimal characters");
     }
     Ok(())
 }
