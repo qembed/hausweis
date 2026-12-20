@@ -7,4 +7,5 @@ license.workspace = true
 
 [dependencies]
 ring.workspace = true
+tokio.workspace = true
 uuid.workspace = true
