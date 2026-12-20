@@ -145,7 +145,7 @@ mod tests {
             constraints: &'a UploadConstraints,
         ) -> StorageFuture<'a, PresignedRequest> {
             Box::pin(async move {
-                validate_upload_constraints(constraints, constraints.expires_at_unix - 300)?;
+                validate_upload_constraints(constraints, 0)?;
                 Ok(PresignedRequest {
                     url: format!("memory://upload/{}", key.as_str()),
                     required_headers: vec![(
@@ -187,7 +187,7 @@ mod tests {
         ) -> StorageFuture<'a, ObjectHead> {
             Box::pin(async move {
                 let mut objects = self.objects.lock().map_err(|_| StorageError::Internal)?;
-                let (bytes, media_type) =
+                let (bytes, _media_type) =
                     objects.get(source.as_str()).ok_or(StorageError::NotFound)?;
                 let hash = digest(&SHA256, bytes);
                 let actual: String = hash
@@ -291,7 +291,14 @@ mod tests {
             .expect("matching checksum promotes object");
         assert_eq!(head.size_bytes, bytes.len() as u64);
         assert_eq!(storage.head_object(&source).await, Err(StorageError::NotFound));
-        assert_eq!(storage.head_object(&destination).await.expect("clean object").size_bytes, bytes.len() as u64);
+        assert_eq!(
+            storage
+                .head_object(&destination)
+                .await
+                .expect("clean object")
+                .size_bytes,
+            bytes.len() as u64
+        );
     }
 
     #[tokio::test]
@@ -308,6 +315,9 @@ mod tests {
             Err(StorageError::IntegrityMismatch)
         );
         assert!(storage.head_object(&source).await.is_ok());
-        assert_eq!(storage.head_object(&destination).await, Err(StorageError::NotFound));
+        assert_eq!(
+            storage.head_object(&destination).await,
+            Err(StorageError::NotFound)
+        );
     }
 }
