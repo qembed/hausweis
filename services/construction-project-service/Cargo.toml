@@ -17,5 +17,6 @@ hausweis-service-runtime = { path = "../../crates/hausweis-service-runtime" }
 sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+ring.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
