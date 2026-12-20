@@ -59,6 +59,7 @@ pub enum StorageError {
     NotFound,
     InvalidRequest,
     IntegrityMismatch,
+    AlreadyExists,
     Unavailable,
     Internal,
 }
@@ -186,7 +187,15 @@ mod tests {
             expected_sha256: &'a str,
         ) -> StorageFuture<'a, ObjectHead> {
             Box::pin(async move {
+                if !source.as_str().starts_with("quarantine/")
+                    || !destination.as_str().starts_with("clean/")
+                {
+                    return Err(StorageError::InvalidRequest);
+                }
                 let mut objects = self.objects.lock().map_err(|_| StorageError::Internal)?;
+                if objects.contains_key(destination.as_str()) {
+                    return Err(StorageError::AlreadyExists);
+                }
                 let (bytes, _media_type) =
                     objects.get(source.as_str()).ok_or(StorageError::NotFound)?;
                 let hash = digest(&SHA256, bytes);
