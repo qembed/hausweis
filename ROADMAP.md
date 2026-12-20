@@ -1,70 +1,109 @@
 # hAusWeis — проектный Roadmap
 
-Живой план верхнего уровня. Технические решения и точные контракты фиксируются в ADR и профильной документации.
+Живой план верхнего уровня. Продуктовые границы фиксируются в [Product Vision](docs/product/product-vision.md), технические решения — в ADR и профильной документации.
 
-## Принципы
-- Вертикальные сценарии доводим от интерфейса до PostgreSQL и событий.
+## Продуктовые решения
+
+- Основная аудитория: частный заказчик (owner journey); компании и специалисты — участники исполнения.
+- Первый рынок: Латвия.
+- Контроль качества: risk-based inspection с обязательными нормативными контрольными точками и эскалацией независимому специалисту.
+- Платежи/escrow: вне платформы в MVP.
+- House Passport: каноническая запись управляется платформой hAusWeis; заказчик имеет доступ, экспорт и контролируемую передачу. См. [ADR-0025](docs/adr/0025-platform-managed-house-passport.md).
+- MVP: собственный проект и загрузка документации, участок, план этапов, назначение исполнителей, evidence, AI-assisted review, экспертная эскалация, замечания/повторная проверка и House Passport. Полноценные marketplaces и in-platform payments — позже.
+
+## Архитектурные принципы
+
+- Вертикальные сценарии доводим от Protobuf-контракта до PostgreSQL, событий, workflow и проверок.
 - Protobuf — единый формат; ConnectRPC over HTTP(S) для обычных API, Centrifugo/WebSocket для realtime.
-- SPA — Rust/WASM + Dominator + FRP; Rollup + @wasm-tool/rollup-plugin-rust для сборки. До готовности backend-контрактов допускается только mock-only каркас.
-- Отдельного application Gateway/BFF нет: NGINX отвечает за edge policy, общий `hausweis-service-runtime` — за сервисный security baseline, доменные сервисы — за ACL и бизнес-авторизацию. См. [ADR-0023](docs/adr/0023-browser-connectrpc-direct.md) и [ADR-0024](docs/adr/0024-edge-and-service-runtime-security.md).
-- Temporal OSS отвечает за durable workflows; PostgreSQL — основное транзакционное хранилище.
-- Написание и локальное тестирование RPC не означает разрешение на его публикацию. Public RPC допускается экспонировать только после выполнения security gate из ADR-0024 и [матрицы baseline](docs/security-baseline-status.md).
+- SPA — Rust/WASM + Dominator + FRP; Rollup + @wasm-tool/rollup-plugin-rust. До готовности backend-контрактов допускается только mock-only каркас.
+- Отдельного application Gateway/BFF нет: NGINX отвечает за edge policy, общий hausweis-service-runtime — за service security baseline, доменные сервисы — за ACL и бизнес-авторизацию. См. ADR-0023 и ADR-0024.
+- Temporal OSS отвечает за durable workflows; PostgreSQL — основное транзакционное хранилище; NATS JetStream — события/outbox; Redis + Centrifugo — realtime; S3-compatible object storage — файлы.
+- Не создавать отдельный deployable для каждого доменного контекста без обоснованной автономной ответственности и владения данными.
+- Новые public RPC допускаются только после security gate из ADR-0024 и матрицы baseline.
 
-## Ближайшая последовательность
-1. Завершить аудит и унификацию Connect error mapping во всех RPC-сервисах.
-2. Добавить contract tests для каждого публичного RPC: успешные сценарии, validation, authentication/authorization, domain errors и safe infrastructure errors.
-3. Проверить public RPC exposure против security gate; не публиковать незавершённые методы.
+## Ближайшая техническая последовательность
 
-## Этапы
+1. Завершить аудит Connect error mapping и contract tests всех уже опубликованных public RPC.
+2. Завершить runtime/edge security baseline и default-deny/public RPC consistency.
+3. Стабилизировать существующие Identity, Organization и House Passport backend contracts.
+4. Не менять SPA в рамках backend/product documentation work; frontend остаётся зоной ответственности владельца проекта.
+
+## Продуктово-архитектурные этапы
+
+| Этап | Результат | Зависимости / критерий выхода | Состояние |
+|---|---|---|---|
+| P0. Product definition | Product Vision, MVP scope, ADR-0025, glossary, pilot hypotheses | Зафиксированы owner / Latvia / risk-based / no-payments / platform-managed passport | Документация подготовлена |
+| P1. Latvia compliance foundation | Реестр нормативных источников, редакций, применимости и экспертных владельцев; legal/data governance review | Проверены источники, ответственность и ограничения AI; определены обязательные проверки | Запланировано |
+| P2. Construction Project foundation | Проект строительства, участок, координаты/адрес, owner context, версии и scoped participants | Protobuf contracts, migrations, authz, audit, contract/integration tests | Запланировано |
+| P3. Project documents & evidence | Upload собственного проекта, версии, metadata, object storage, provenance и access | Проверка MIME/размера, malware scanning strategy, short-lived access, hash/audit | Запланировано |
+| P4. Construction planning | Шаблоны этапов, зависимости, checkpoints, обязательные evidence и версия плана | Пилотный тип дома и согласованный stage catalogue | Каталог v0.1 подготовлен; требуется экспертная валидация |
+| P5. Contractor participation | Профили/специализации, приглашение на этап, scope, сроки, contract records, scoped ACL | Organization/Identity integration; payments остаются вне платформы | Запланировано |
+| P6. Quality & risk engine | Deterministic checks, risk model v1, AI-assisted findings с provenance и rule/model version | Экспертно проверенный ruleset; тестовый набор; human override audit | Запланировано |
+| P7. Technical supervision | Назначение независимого специалиста, заключения, conflict-of-interest controls | Квалификационные критерии и процесс независимого назначения | Запланировано |
+| P8. Correction & acceptance workflow | Замечания, сроки, evidence устранения, повторная проверка, решение о приёмке | Temporal workflows, идемпотентность, cancellation/retry, audit | Запланировано |
+| P9. House Passport MVP | Каноническая история, материалы, исполнители, проверки, гарантии, export | Provenance, append-only events, access/export/retention policy | Запланировано |
+| P10. Latvia pilot | Ограниченный пилот на одном типе дома/наборе этапов и реальных специалистах | End-to-end acceptance criteria, security/privacy review, operational support | Запланировано |
+| P11. Marketplace expansion | Полный каталог архитектурных проектов и contractor discovery/offers | Доказанная ликвидность спроса/предложения, лицензии проектов, trust/safety | После MVP |
+| P12. Payments & lifecycle services | In-platform billing/escrow и эксплуатация дома | Отдельный legal, payments-provider и risk assessment | Отложено |
+
+## Продуктовые спецификации
+
+- [Construction Stage Catalogue v0.1](docs/product/construction-stage-catalogue.md) — жизненный цикл дома, этапы ST-00…ST-16, checkpoints, hold points, evidence и правила приёмки.
+
+## Доменные контексты (логические границы)
+
+| Контекст | Ответственность |
+|---|---|
+| Identity / Organization / Access Control | Личность, компании, membership и scoped permissions |
+| House Passport | Каноническая запись и жизненный цикл паспорта |
+| Construction Project | Участок, строительный проект, участники и связи |
+| Project Catalog | Каталог, авторы, лицензии и версии архитектурных проектов |
+| Contractor Registry | Профили, специализации и подтверждённые квалификации |
+| Construction Planning | Этапы, зависимости, checkpoints и версии плана |
+| Contract Records | Scope, сроки, стоимость и договорные документы без движения денег |
+| Evidence & Documents | Файлы, metadata, provenance, версии и retention |
+| Quality & Inspection | Risk assessment, rulesets, AI findings, замечания и приёмка |
+| Technical Supervision | Независимые специалисты и экспертные заключения |
+| Workflow / Notifications | Долгоживущие процессы и уведомления |
+
+Это логические bounded contexts, а не автоматическое решение о количестве микросервисов. Сервисы выделяются по владельцу данных и автономной бизнес-ответственности.
+
+## Существующие платформенные этапы
+
 | Этап | Содержание | Состояние |
 |---|---|---|
 | 0. Архитектурный фундамент | ADR, Rust workspace, Protobuf, ConnectRPC, PostgreSQL, NATS, Redis/Centrifugo, Temporal, CI | Частично реализован |
 | 1. Identity и безопасность | Регистрация/вход, сессии, verified actor context, authorization, security tests | В работе |
-| 2. Организации — backend contract | OrganizationService RPC, auth, ошибки, миграции, outbox/events, integration tests | В работе; CreateOrganization — первый непубликуемый до security gate срез |
-| 3. SPA foundation | Rust/WASM + Dominator, FRP state/signals, routing, shell, mock-only API boundary | Каркас |
-| 4. Сквозной сценарий организации | CreateOrganization UI → ConnectRPC → service → PostgreSQL/outbox; browser tests | После этапов 1–2 и прохождения security gate |
-| 5. Организации и участники | Get/Update, ListMembers, InviteMember, AcceptInvitation, RevokeInvitation | Запланировано |
+| 2. Организации — backend contract | OrganizationService RPC, auth, ошибки, миграции, outbox/events, integration tests | В работе |
+| 3. SPA foundation | Rust/WASM + Dominator, FRP state/signals, routing, shell, mock-only API boundary | Каркас; не изменять в рамках текущей работы |
+| 4. Сквозной сценарий организации | CreateOrganization UI → ConnectRPC → service → PostgreSQL/outbox; browser tests | После backend security gates; SPA реализует владелец frontend |
+| 5. Organizations & membership | Get/Update, ListMembers, InviteMember, AcceptInvitation, RevokeInvitation | Запланировано |
 | 6. Access Control | Roles, permissions, bindings, policy evaluation | Запланировано |
-| 7. House Passport | Профиль, паспорт пользователя, документы и доменные процессы | Запланировано |
+| 7. House Passport backend | Существующий профиль/паспорт, расширение под platform-managed record semantics | Частично реализован; требуется продуктовая сверка |
 | 8. Notifications | Worker, provider adapters (в т.ч. Unisender Go), templates, webhooks | Базовая инфраструктура в main; интеграция требует конфигурации |
 | 9. Realtime | Centrifugo, subscriptions, presence/events, reconnect and authorization | Запланировано |
 | 10. Durable workflows | Temporal workflows/activities, retries, compensation, visibility | Инфраструктурная основа; доменные workflows впереди |
 | 11. Production readiness | Observability, backups, load/security tests, deployment, secrets, SPF/DKIM/DMARC при появлении домена | Запланировано |
 
-## SPA — план реализации
+## SPA — границы ответственности
 
 Подробное техническое задание: [docs/frontend/spa-foundation.md](docs/frontend/spa-foundation.md).
 
-| Подэтап | Содержание | Критерий завершения |
-|---|---|---|
-| 3.1. Foundation | Shell, authoritative state, FRP conventions, routing, 404, design tokens, responsive layout | Навигация и shell работают; derived state не дублируется |
-| 3.2. Organizations mock | Frontend API port, локальный mock provider, list/create/detail | Сквозной демонстрационный сценарий работает без сети |
-| 3.3. Quality | Unit tests, smoke/integration tests, доступность, production build | Основные сценарии покрыты проверками; сборка воспроизводима |
-| 3.4. Integration readiness | Документированная привязка frontend port к будущим RPC, error mapping, точка подключения generated bindings | Определена граница подключения без преждевременного сетевого клиента |
-| 3.5. Backend integration | Protobuf/ConnectRPC adapter и реальный сценарий Organizations | Только после стабилизации backend-контракта и прохождения security gates |
-
-До выполнения этапов 3.1–3.4 SPA остаётся mock-only. В рамках этих этапов запрещены временный REST/JSON API, реальные сетевые вызовы и самостоятельное изобретение frontend-контрактов вместо Protobuf.
-
-**FRP gate для каждого подэтапа:** authoritative facts → pure signal derivations → signal-bound DOM; эффекты изолированы от views и имеют lifecycle/error handling; imperative DOM mutation и mirrored derived state не допускаются.
-
-## Ближайшая последовательность
-
-1. Реализовать и проверить обязательный service runtime security baseline (request-id/tracing propagation — частично реализовано; body/deadline — runtime реализован, edge/deployment tests остаются; единый Connect error mapping — частично реализован, нужны contract tests и аудит всех RPC); до этого не экспонировать новые public RPC.
-2. Зафиксировать полный OrganizationService contract: методы, request/response, auth, validation, error mapping, idempotency и event semantics.
-3. Довести CreateOrganization до полноценного backend-среза с integration/negative tests; публикация — только после security gate.
-4. Проверить public/internal RPC isolation, Protobuf exposure policy и edge routing на fail-closed поведение.
-5. Держать SPA shell в mock-only режиме до стабилизации backend-контрактов.
-6. После стабилизации контракта подключить сгенерированные Protobuf/ConnectRPC bindings и реализовать первый настоящий браузерный вертикальный сценарий.
-7. Обновлять статусы и ссылки Roadmap по фактическим завершённым срезам.
+- SPA не изменяется в рамках данного продуктового и backend roadmap.
+- До стабилизации backend contracts SPA остаётся mock-only.
+- FRP gate: authoritative facts → pure signal derivations → signal-bound DOM; без mirrored derived state и imperative DOM mutation.
+- Реализация frontend и подключение реальных RPC выполняются владельцем SPA после готовности backend contracts.
 
 ## Definition of Done
 
-- Protobuf-контракт согласован и проверен на совместимость.
-- Авторизация выполняется backend по verified context; клиент не передаёт доверенные actor IDs.
-- Транзакция, ограничения БД и outbox проверены тестами.
-- SPA использует FRP: facts → pure derivations → signal-bound DOM; нет mirrored derived state и imperative DOM.
-- Async effects имеют владельца, timeout/cancellation policy и явную обработку ошибок.
-- Public/internal RPC разделены, публичный allowlist проверяется по Protobuf descriptors, неизвестные методы запрещены.
-- Межсервисная workload identity не смешивается с user identity; mTLS/эквивалентная проверяемая workload authentication включается до широкого межсервисного взаимодействия.
-- Есть backend и browser/client integration tests, включая негативные сценарии.
-- Документация, ADR и Roadmap отражают фактическое состояние.
+- Protobuf contract согласован, совместим и покрыт contract tests.
+- Авторизация основана на verified actor context; actor IDs из тела запроса не считаются доверенными.
+- Доступ к каждому проекту, этапу, evidence и паспорту проверяется на backend по scoped ACL.
+- Записи и события имеют provenance, audit и версионирование.
+- Файлы доступны только через авторизованный механизм; чувствительные данные не попадают в логи.
+- AI findings содержат ссылки на доказательства, версии модели/ruleset и ограничения; AI не подменяет экспертное заключение.
+- Обязательные по закону проверки не могут быть пропущены risk score.
+- Долгие процессы устойчивы к retry, duplicate delivery и worker restart.
+- House Passport экспортируем и не допускает незаметного переписывания истории.
+- SPA не изменяется без отдельного поручения владельца frontend.
+- Документация отражает фактически реализованное состояние; наличие плана не считается реализацией.

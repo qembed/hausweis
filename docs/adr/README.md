@@ -22,9 +22,10 @@
 | [0018](./0018-connectrpc-buffa.md) | ConnectRPC + Buffa как RPC и Protobuf runtime | Принято |
 | [0019](./0019-nginx-api-gateway.md) | NGINX API Gateway | Заменено ADR-0023; NGINX остаётся edge reverse proxy |
 | [0020](./0020-auth-context-and-jwks.md) | Общий auth-context и Ed25519 JWKS | Принято |
-| [0021](./0021-customer-owned-house-passport.md) | Клиент-человек владеет паспортом; организации — исполнители услуг | Принято |
-| [0022](./0022-house-passport-service.md) | House Passport aggregate, ownership и API | Принято |
+| [0021](./0021-customer-owned-house-passport.md) | Клиент-человек, независимость от Organization и делегирование доступа | Принято; уточнено ADR-0025 |
+| [0022](./0022-house-passport-service.md) | House Passport aggregate, ownership и API | Принято; семантика паспорта уточнена ADR-0025 |
 | [0023](./0023-browser-connectrpc-direct.md) | Прямой ConnectRPC-доступ браузера к backend; без отдельного Gateway | Принято |
 | [0024](./0024-edge-and-service-runtime-security.md) | Edge policy и security baseline сервисного runtime | Принято; уточняет ADR-0023 |
+| [0025](./0025-platform-managed-house-passport.md) | Platform-managed House Passport и risk-based construction assurance | Принято |
 
 Номера ADR стабильны и не переиспользуются. Изменение принятого решения оформляется новым ADR, а не переписыванием истории.
