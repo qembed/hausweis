@@ -53,6 +53,7 @@ jobs:
               - 'infrastructure/compose/docker-compose.yml'
               - 'infrastructure/postgres/init-databases.sh'
               - 'infrastructure/nginx/nginx.conf'
+              - 'infrastructure/nginx/nginx.tls.conf'
               - '.env.example'
               - '.github/workflows/ci.yml'
             passport:
@@ -403,9 +404,13 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:18081/.well-known/jwks.json | grep -q '"kty":"OKP"'
-          AUTH_STATUS="$(curl -sS -o /tmp/identity-auth-error.json -w '%{http_code}' -X POST -H 'Content-Type: application/proto' http://127.0.0.1:18081/hausweis.identity.v1.IdentityService/UnknownMethod)"
+          # Authenticated runtime method without a bearer token is rejected.
+          AUTH_STATUS="$(curl -sS -o /tmp/identity-auth-error.json -w '%{http_code}' -X POST -H 'Content-Type: application/proto' http://127.0.0.1:18081/hausweis.infrastructure.v1.RuntimeService/GetRuntimeInfo)"
           test "$AUTH_STATUS" = "401"
           grep -q '"code":"unauthenticated"' /tmp/identity-auth-error.json
+          # Default deny: an undeclared method never reaches the router, with or without credentials.
+          UNKNOWN_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/proto' http://127.0.0.1:18081/hausweis.identity.v1.IdentityService/UnknownMethod)"
+          test "$UNKNOWN_STATUS" = "404"
           bash services/identity-service/tests/identity-smoke.sh
           docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml -f /tmp/identity-ci.override.yml exec -T postgres sh -ec '
             PGPASSWORD="$IDENTITY_DB_PASSWORD" psql -h 127.0.0.1 -U identity_app -d identity_db -c "SELECT 1 FROM accounts LIMIT 0" >/dev/null
@@ -460,18 +465,25 @@ jobs:
       - name: Validate NGINX default-deny RPC allowlist
         run: |
           docker run --rm --add-host identity-service:127.0.0.1 --add-host organization-service:127.0.0.1 --add-host house-passport-service:127.0.0.1 --add-host notification-worker:127.0.0.1 -v "$PWD/infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/infrastructure/nginx/proxy_params:/etc/nginx/proxy_params:ro" -v "$PWD/infrastructure/nginx/trusted_proxies.conf:/etc/nginx/trusted_proxies.conf:ro" nginx:1.29.4-alpine nginx -t
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/tls.key -out /tmp/tls.crt -days 1 -subj /CN=localhost
+          docker run --rm --add-host identity-service:127.0.0.1 --add-host organization-service:127.0.0.1 --add-host house-passport-service:127.0.0.1 -v "$PWD/infrastructure/nginx/nginx.tls.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/infrastructure/nginx/proxy_params:/etc/nginx/proxy_params:ro" -v /tmp/tls.crt:/run/secrets/tls.crt:ro -v /tmp/tls.key:/run/secrets/tls.key:ro nginx:1.29.4-alpine nginx -t
           python3 - <<'PY'
           from pathlib import Path
           import re
 
-          config = Path("infrastructure/nginx/nginx.conf").read_text()
-          routes = re.findall(r"^\s*location\s+(\S+)\s+(\S+)", config, re.MULTILINE)
-          rpc_routes = [(modifier, path) for modifier, path in routes if path.startswith("/hausweis.")]
-          assert len(rpc_routes) == 14, f"expected 14 explicitly exposed RPC methods, got {len(rpc_routes)}"
-          assert all(modifier == "=" for modifier, _ in rpc_routes), "RPC routes must use exact-match locations"
-          assert not any(path.startswith("/hausweis.access.") or path.startswith("/hausweis.infrastructure.") for _, path in rpc_routes)
-          assert ("=", "/hausweis.organization.v1.OrganizationService/CreateOrganization") in rpc_routes
-          assert not any(path.startswith("/hausweis.organization.v1.OrganizationService/") and path.endswith(("InviteMember", "AcceptInvitation", "RevokeInvitation", "ListMemberships")) for _, path in rpc_routes)
+          def rpc_routes(name):
+              config = Path(f"infrastructure/nginx/{name}").read_text()
+              routes = re.findall(r"^\s*location\s+(\S+)\s+(\S+)", config, re.MULTILINE)
+              return [(modifier, path) for modifier, path in routes if path.startswith("/hausweis.")]
+
+          for name in ("nginx.conf", "nginx.tls.conf"):
+              routes = rpc_routes(name)
+              assert len(routes) == 14, f"{name}: expected 14 explicitly exposed RPC methods, got {len(routes)}"
+              assert all(modifier == "=" for modifier, _ in routes), f"{name}: RPC routes must use exact-match locations"
+              assert not any(path.startswith("/hausweis.access.") or path.startswith("/hausweis.infrastructure.") for _, path in routes)
+              assert ("=", "/hausweis.organization.v1.OrganizationService/CreateOrganization") in routes
+              assert not any(path.startswith("/hausweis.organization.v1.OrganizationService/") and path.endswith(("InviteMember", "AcceptInvitation", "RevokeInvitation", "ListMemberships")) for _, path in routes)
+          assert sorted(rpc_routes("nginx.conf")) == sorted(rpc_routes("nginx.tls.conf")), "plain and TLS RPC allowlists must be identical"
           PY
       - name: Build and boot only PostgreSQL and House Passport
         timeout-minutes: 10

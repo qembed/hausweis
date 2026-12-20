@@ -17,7 +17,7 @@
 2. Runtime помещает типизированный `RequestId` в HTTP extensions, возвращает `x-request-id` в ответе и оборачивает полный request lifecycle в `http.request` tracing span с request-id, method, path и итоговым status. Query string не включается в span, чтобы не записывать потенциально чувствительные параметры.
 3. Runtime ограничивает размер входящего HTTP body значением 1 MiB. Это применяется ко всем маршрутам, включая ConnectRPC.
 4. Runtime задаёт максимальный request deadline 30 секунд. Connect-клиент может передать `Connect-Timeout-Ms`, чтобы запросить более короткий срок; runtime никогда не увеличивает свой максимум. По истечении срока downstream future отменяется, а клиент получает HTTP 504 с Connect error code `deadline_exceeded`. Отмена при разрыве клиентского соединения зависит также от поведения нижележащего HTTP/Connect stack и проверяется deployment/integration тестами.
-5. Runtime проверяет bearer token и формирует verified user context.
+5. Runtime допускает только точные пути, которые сервис объявил как public или protected (default deny); любой другой путь получает 404 до аутентификации и не доходит до ConnectRPC router. Объявленные protected-методы и runtime-методы требуют bearer token: runtime проверяет его и формирует verified user context. Public-методы JWT не требуют. Метод, который реализован, но не объявлен сервисом, не маршрутизируется.
 6. Для internal calls отдельно проверяется workload identity (целевой механизм — mTLS).
 7. Доменный handler выполняет resource-level authorization и бизнес-валидацию.
 8. RPC handlers используют shared error-mapping helpers для безопасных `INTERNAL`/`UNAVAILABLE`; ConnectRPC сериализует возвращённый `ConnectError` в стандартный envelope.

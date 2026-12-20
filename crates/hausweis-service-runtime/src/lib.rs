@@ -95,9 +95,18 @@ impl RuntimeServiceTrait for RuntimeServiceImpl {
     }
 }
 
+/// Runtime RPCs every service serves; they are authenticated like any protected method.
+const RUNTIME_METHODS: [&str; 2] = [
+    "/hausweis.infrastructure.v1.RuntimeService/GetRuntimeInfo",
+    "/hausweis.infrastructure.v1.RuntimeService/CheckReadiness",
+];
+
 #[derive(Clone)]
 struct AuthState {
     verifier: JwtVerifier,
+    /// Every path that may reach the router; anything else is rejected with 404.
+    allowed_paths: Arc<HashSet<String>>,
+    /// Subset of `allowed_paths` that skips JWT verification.
     public_paths: Arc<HashSet<String>>,
 }
 
@@ -184,7 +193,15 @@ async fn authenticate(
     next: Next,
 ) -> HttpResponse {
     let path = request.uri().path();
-    if path == "/healthz" || path == "/readyz" || state.public_paths.contains(path) {
+    if path == "/healthz" || path == "/readyz" {
+        return next.run(request).await;
+    }
+    // Default deny: a path nobody declared never reaches the router, and is rejected
+    // before authentication so the response does not reveal whether it exists.
+    if !state.allowed_paths.contains(path) {
+        return not_found();
+    }
+    if state.public_paths.contains(path) {
         return next.run(request).await;
     }
     let token = request
@@ -209,6 +226,45 @@ async fn authenticate(
             connect_unauthenticated("invalid bearer token")
         }
     }
+}
+
+fn not_found() -> HttpResponse {
+    (StatusCode::NOT_FOUND, "not found").into_response()
+}
+
+/// Policies are exact absolute paths: no prefixes, wildcards, queries or trailing slashes,
+/// and a method cannot be public and protected at once.
+fn validate_method_policies(
+    public_paths: &[&str],
+    protected_paths: &[&str],
+) -> Result<(), &'static str> {
+    for path in public_paths.iter().chain(protected_paths) {
+        if !path.starts_with('/') || path.ends_with('/') || path.contains(['*', '?', '#']) {
+            return Err("RPC method policies must contain exact absolute paths");
+        }
+    }
+    if public_paths
+        .iter()
+        .any(|path| protected_paths.contains(path))
+    {
+        return Err("an RPC method cannot be both public and protected");
+    }
+    Ok(())
+}
+
+/// Returns `(allowed, public)`: runtime methods are always allowed (authenticated).
+fn build_path_sets(
+    public_paths: &[&str],
+    protected_paths: &[&str],
+) -> (HashSet<String>, HashSet<String>) {
+    let allowed = RUNTIME_METHODS
+        .iter()
+        .chain(public_paths)
+        .chain(protected_paths)
+        .map(|path| (*path).to_owned())
+        .collect();
+    let public = public_paths.iter().map(|path| (*path).to_owned()).collect();
+    (allowed, public)
 }
 
 fn connect_unauthenticated(message: &str) -> HttpResponse {
@@ -249,7 +305,9 @@ pub async fn run_with_routes(
     .await
 }
 
-/// Runs the standard runtime endpoints plus caller-provided Connect services.
+/// Runs the standard runtime endpoints; caller-provided RPC methods are denied by default.
+/// A service that serves its own methods must declare them through
+/// [`run_with_routes_and_connect_method_policies`].
 pub async fn run_with_routes_and_connect(
     service_name: &'static str,
     pool: PgPool,
@@ -257,18 +315,20 @@ pub async fn run_with_routes_and_connect(
     extra_routes: AxumRouter,
     connect_services: ConnectRouter,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
-    run_with_routes_and_connect_public_methods(
+    run_with_routes_and_connect_method_policies(
         service_name,
         pool,
         http_addr,
         extra_routes,
         connect_services,
         &[],
+        &[],
     )
     .await
 }
 
-/// Authentication is enabled by default; only exact service-declared paths are public.
+/// Entry point for services whose declared methods are all public (no JWT required).
+/// Only the exact `public_paths` are routable besides the runtime methods.
 pub async fn run_with_routes_and_connect_public_methods(
     service_name: &'static str,
     pool: PgPool,
@@ -277,6 +337,32 @@ pub async fn run_with_routes_and_connect_public_methods(
     connect_services: ConnectRouter,
     public_paths: &[&str],
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
+    run_with_routes_and_connect_method_policies(
+        service_name,
+        pool,
+        http_addr,
+        extra_routes,
+        connect_services,
+        public_paths,
+        &[],
+    )
+    .await
+}
+
+/// Only exact paths in `public_paths` or `protected_paths` are routable (plus the runtime
+/// methods). Public paths bypass JWT verification; protected paths require a verified
+/// bearer token. Every other path is rejected with 404 before it reaches the router, so
+/// a method implemented but not declared here is not exposed.
+pub async fn run_with_routes_and_connect_method_policies(
+    service_name: &'static str,
+    pool: PgPool,
+    http_addr: &str,
+    extra_routes: AxumRouter,
+    connect_services: ConnectRouter,
+    public_paths: &[&str],
+    protected_paths: &[&str],
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    validate_method_policies(public_paths, protected_paths)?;
     let address: SocketAddr = http_addr.parse()?;
     let listener = TcpListener::bind(address).await?;
 
@@ -296,12 +382,13 @@ pub async fn run_with_routes_and_connect_public_methods(
         std::env::var("AUTH_ISSUER")?,
         std::env::var("AUTH_AUDIENCE")?,
     )?;
-    let public_paths = public_paths.iter().map(|path| (*path).to_owned()).collect();
+    let (allowed_paths, public_paths) = build_path_sets(public_paths, protected_paths);
     let app = app
         .layer(RequestBodyLimitLayer::new(MAX_REQUEST_BODY_BYTES))
         .layer(from_fn_with_state(
             AuthState {
                 verifier,
+                allowed_paths: Arc::new(allowed_paths),
                 public_paths: Arc::new(public_paths),
             },
             authenticate,
@@ -572,16 +659,40 @@ mod auth_context_tests {
             .unwrap_or_default()
     }
 
+    fn app_with_policies(
+        verifier: JwtVerifier,
+        public_paths: &[&str],
+        protected_paths: &[&str],
+    ) -> AxumRouter {
+        let (allowed_paths, public_paths) = build_path_sets(public_paths, protected_paths);
+        let mut router = AxumRouter::new();
+        for path in allowed_paths.iter() {
+            router = router.route(path, get(actor_echo));
+        }
+        // Mirrors the production fallback: paths nobody registered still reach the layer.
+        router.fallback(actor_echo).layer(from_fn_with_state(
+            AuthState {
+                verifier,
+                allowed_paths: Arc::new(allowed_paths),
+                public_paths: Arc::new(public_paths),
+            },
+            authenticate,
+        ))
+    }
+
     fn app(verifier: JwtVerifier) -> AxumRouter {
-        AxumRouter::new()
-            .route("/rpc", get(actor_echo))
-            .layer(from_fn_with_state(
-                AuthState {
-                    verifier,
-                    public_paths: Arc::new(HashSet::new()),
-                },
-                authenticate,
-            ))
+        app_with_policies(verifier, &[], &["/rpc"])
+    }
+
+    async fn status_of(app: AxumRouter, path: &str, token: Option<&str>) -> StatusCode {
+        let mut request = Request::builder().uri(path);
+        if let Some(token) = token {
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        app.oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .status()
     }
 
     #[tokio::test]
@@ -621,5 +732,113 @@ mod auth_context_tests {
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[test]
+    fn only_exactly_declared_rpc_methods_are_allowed() {
+        let (allowed, public) = build_path_sets(
+            &["/hausweis.identity.v1.IdentityService/Login"],
+            &["/hausweis.organization.v1.OrganizationService/CreateOrganization"],
+        );
+        assert!(allowed.contains("/hausweis.identity.v1.IdentityService/Login"));
+        assert!(
+            allowed.contains("/hausweis.organization.v1.OrganizationService/CreateOrganization")
+        );
+        assert!(allowed.contains(RUNTIME_METHODS[0]));
+        assert!(!allowed.contains("/hausweis.identity.v1.IdentityService/Unknown"));
+        assert!(!allowed.contains("/hausweis.organization.v1.OrganizationService/ListMemberships"));
+        assert!(
+            !allowed.contains("/hausweis.organization.v1.OrganizationService/CreateOrganization/")
+        );
+        assert!(public.contains("/hausweis.identity.v1.IdentityService/Login"));
+        assert!(
+            !public.contains("/hausweis.organization.v1.OrganizationService/CreateOrganization")
+        );
+        assert!(
+            !public.contains(RUNTIME_METHODS[0]),
+            "runtime methods stay authenticated"
+        );
+    }
+
+    #[test]
+    fn policy_rejects_overlaps_and_non_exact_paths() {
+        assert!(validate_method_policies(&["/svc/Public"], &["/svc/Protected"]).is_ok());
+        assert!(validate_method_policies(&["/.well-known/jwks.json"], &[]).is_ok());
+        assert!(validate_method_policies(&["/svc/Same"], &["/svc/Same"]).is_err());
+        for bad in [
+            "/svc/*",
+            "/svc/Method/",
+            "svc/Method",
+            "/svc/Method?x=1",
+            "/svc/Method#x",
+        ] {
+            assert!(validate_method_policies(&[bad], &[]).is_err(), "{bad}");
+            assert!(validate_method_policies(&[], &[bad]).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn empty_policy_denies_all_domain_methods() {
+        let (allowed, public) = build_path_sets(&[], &[]);
+        assert_eq!(allowed.len(), RUNTIME_METHODS.len());
+        assert!(public.is_empty());
+    }
+
+    #[tokio::test]
+    async fn undeclared_paths_are_not_found_before_authentication() {
+        let (verifier, token) = signed_token();
+        let make = || app_with_policies(verifier.clone(), &["/svc/Public"], &["/svc/Protected"]);
+
+        for path in [
+            "/svc/Unknown",
+            "/svc/Protected/",
+            "/svc/protected",
+            "/svc/Protected%2F",
+            "/",
+        ] {
+            assert_eq!(
+                status_of(make(), path, None).await,
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+            assert_eq!(
+                status_of(make(), path, Some(&token)).await,
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn declared_methods_follow_their_policy() {
+        let (verifier, token) = signed_token();
+        let make = || app_with_policies(verifier.clone(), &["/svc/Public"], &["/svc/Protected"]);
+
+        assert_eq!(status_of(make(), "/svc/Public", None).await, StatusCode::OK);
+        assert_eq!(
+            status_of(make(), "/svc/Protected", None).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            status_of(make(), "/svc/Protected", Some(&token)).await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            status_of(make(), RUNTIME_METHODS[1], None).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            status_of(make(), RUNTIME_METHODS[1], Some(&token)).await,
+            StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn health_endpoints_bypass_the_allowlist() {
+        let (verifier, _) = signed_token();
+        let make = || app_with_policies(verifier.clone(), &[], &[]);
+
+        assert_eq!(status_of(make(), "/healthz", None).await, StatusCode::OK);
+        assert_eq!(status_of(make(), "/readyz", None).await, StatusCode::OK);
     }
 }
