@@ -326,7 +326,7 @@ pub fn organization_detail(ctx: &AppContext, id: OrganizationId) -> Dom {
                 vec![link_button(Route::Organizations, "К списку", Variant::Ghost)],
             ),
             html!("div", {
-                .child_signal(model.load.signal_cloned().map({
+                .child_signal(model.load_signal().map({
                     let model = model.clone();
                     move |load| Some(render_detail(&model, load))
                 }))

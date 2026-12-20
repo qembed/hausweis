@@ -73,9 +73,11 @@ pub fn select_list_view(
     }
 }
 
+/// `query` and `active_only` are *inputs* the view writes; the load result is owned by
+/// the model's effect and exposed to views only as a signal.
 pub struct OrganizationList {
     api: Api,
-    pub load: Mutable<Load<Rc<Vec<Organization>>>>,
+    load: Mutable<Load<Rc<Vec<Organization>>>>,
     pub query: Mutable<String>,
     pub active_only: Mutable<bool>,
     /// Owner of the in-flight request; replacing it cancels the previous one.
@@ -128,11 +130,15 @@ impl OrganizationList {
 pub struct OrganizationDetail {
     api: Api,
     id: OrganizationId,
-    pub load: Mutable<Load<Organization>>,
+    load: Mutable<Load<Organization>>,
     task: RefCell<Option<Task>>,
 }
 
 impl OrganizationDetail {
+    pub fn load_signal(&self) -> impl Signal<Item = Load<Organization>> + use<> {
+        self.load.signal_cloned()
+    }
+
     pub fn new(api: Api, id: OrganizationId) -> Rc<Self> {
         let model = Rc::new(Self {
             api,
@@ -169,6 +175,8 @@ pub enum CreatePhase {
     Failed(ApiError),
 }
 
+/// `name`, `kind` and `registration` are *inputs* the view writes; whether validation
+/// messages show and how the submission goes are owned by the model.
 pub struct CreateOrganization {
     api: Api,
     notices: Rc<Notices>,
@@ -176,8 +184,8 @@ pub struct CreateOrganization {
     pub kind: Mutable<Option<OrganizationKind>>,
     pub registration: Mutable<String>,
     /// Validation messages appear only after the first submit attempt.
-    pub attempted: Mutable<bool>,
-    pub phase: Mutable<CreatePhase>,
+    attempted: Mutable<bool>,
+    phase: Mutable<CreatePhase>,
 }
 
 impl CreateOrganization {
