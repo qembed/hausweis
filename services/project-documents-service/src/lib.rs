@@ -1,3 +1,5 @@
+pub mod storage;
+
 use ring::digest::{SHA256, digest};
 use uuid::Uuid;
 
