@@ -100,7 +100,7 @@ pub fn validate_upload_constraints(
     if constraints.max_size_bytes == 0
         || constraints.max_size_bytes > crate::MAX_UPLOAD_BYTES
         || constraints.expires_at_unix <= now_unix
-        || constraints.expires_at_unix - now_unix > 300
+        || constraints.expires_at_unix.checked_sub(now_unix).is_none_or(|ttl| ttl > 300)
         || !matches!(
             constraints.content_type.as_str(),
             "application/pdf" | "image/jpeg" | "image/png"
