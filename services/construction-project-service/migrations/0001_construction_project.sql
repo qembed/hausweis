@@ -76,3 +76,6 @@ $$;
 CREATE TRIGGER project_baselines_immutable
     BEFORE UPDATE OR DELETE ON project_baselines
     FOR EACH ROW EXECUTE FUNCTION reject_project_baseline_mutation();
+CREATE TRIGGER project_audit_events_immutable
+    BEFORE UPDATE OR DELETE ON project_audit_events
+    FOR EACH ROW EXECUTE FUNCTION reject_project_baseline_mutation();
