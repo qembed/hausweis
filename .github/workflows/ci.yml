@@ -490,7 +490,7 @@ jobs:
           import re
           for name in ("nginx.conf", "nginx.tls.conf"):
               config = Path(f"infrastructure/nginx/{name}").read_text()
-              routes = re.findall(r"^\\s*location\\s+(\\S+)\\s+(\\S+)", config, re.MULTILINE)
+              routes = re.findall(r"^\s*location\s+(\S+)\s+(\S+)", config, re.MULTILINE)
               routes = [(modifier, path) for modifier, path in routes if path.startswith("/hausweis.")]
               assert len(routes) == 19, f"{name}: expected 19 RPC routes, got {len(routes)}"
               assert all(modifier == "=" for modifier, _ in routes), f"{name}: RPC paths must be exact matches"
