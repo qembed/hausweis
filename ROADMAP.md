@@ -38,7 +38,7 @@
 | P3. Project documents & evidence | Upload собственного проекта, версии, metadata, object storage, provenance и access | Проверка MIME/размера, malware scanning strategy, short-lived access, hash/audit | Запланировано |
 | P4. Construction planning | Шаблоны этапов, зависимости, checkpoints, обязательные evidence и версия плана | Пилотный тип дома и согласованный stage catalogue | Каталог v0.1 подготовлен; требуется экспертная валидация |
 | P5. Contractor participation | Профили/специализации, приглашение на этап, scope, сроки, contract records, scoped ACL | Organization/Identity integration; payments остаются вне платформы | Запланировано |
-| P6. Quality & risk engine | Deterministic checks, risk model v1, AI-assisted findings с provenance и rule/model version | Экспертно проверенный ruleset; тестовый набор; human override audit | Запланировано |
+| P6. Quality & risk engine | Deterministic checks, risk model v1, AI-assisted findings с provenance и rule/model version | Экспертно проверенный ruleset; тестовый набор; human override audit | Матрица v1 подготовлена; требуется экспертная валидация |
 | P7. Technical supervision | Назначение независимого специалиста, заключения, conflict-of-interest controls | Квалификационные критерии и процесс независимого назначения | Запланировано |
 | P8. Correction & acceptance workflow | Замечания, сроки, evidence устранения, повторная проверка, решение о приёмке | Temporal workflows, идемпотентность, cancellation/retry, audit | Запланировано |
 | P9. House Passport MVP | Каноническая история, материалы, исполнители, проверки, гарантии, export | Provenance, append-only events, access/export/retention policy | Запланировано |
@@ -49,6 +49,7 @@
 ## Продуктовые спецификации
 
 - [Construction Stage Catalogue v0.1](docs/product/construction-stage-catalogue.md) — жизненный цикл дома, этапы ST-00…ST-16, checkpoints, hold points, evidence и правила приёмки.
+- [Stage Risk Matrix v1](docs/product/stage-risk-matrix-v1.md) — факторы и веса риска, R1/R2/R3, обязательные overrides, hold points, AI abstention и human handoff.
 
 ## Доменные контексты (логические границы)
 
