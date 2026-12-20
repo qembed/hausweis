@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-use buffa::Message;
+use buffa::{Message, MessageView};
 use buffa_types::google::protobuf::Timestamp;
 use connectrpc::{ConnectError, RequestContext, Response, ServiceRequest, ServiceResult};
 use hausweis_auth_context::VerifiedActorContext;
