@@ -23,7 +23,9 @@ psql --username "$POSTGRES_USER" --dbname postgres \
   --set=access_password="$ACCESS_DB_PASSWORD" \
   --set=access_migrator_password="$ACCESS_MIGRATOR_PASSWORD" \
   --set=passport_password="$HOUSE_PASSPORT_DB_PASSWORD" \
-  --set=passport_migrator_password="$HOUSE_PASSPORT_MIGRATOR_PASSWORD" <<'SQL'
+  --set=passport_migrator_password="$HOUSE_PASSPORT_MIGRATOR_PASSWORD" \
+  --set=construction_project_password="$CONSTRUCTION_PROJECT_DB_PASSWORD" \
+  --set=construction_project_migrator_password="$CONSTRUCTION_PROJECT_MIGRATOR_PASSWORD" <<'SQL'
 CREATE ROLE identity_app LOGIN PASSWORD :'identity_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
 CREATE ROLE identity_migrator LOGIN PASSWORD :'identity_migrator_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
 CREATE ROLE identity_notification_app LOGIN PASSWORD :'identity_notification_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
