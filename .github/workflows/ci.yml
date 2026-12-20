@@ -457,6 +457,22 @@ jobs:
           sed -i "s|replace-with-matching-public-jwks-json|$JWKS|" .env
       - name: Validate Compose configuration
         run: docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml config --quiet
+      - name: Validate NGINX default-deny RPC allowlist
+        run: |
+          docker run --rm --add-host identity-service:127.0.0.1 --add-host organization-service:127.0.0.1 --add-host house-passport-service:127.0.0.1 --add-host notification-worker:127.0.0.1 -v "$PWD/infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/infrastructure/nginx/proxy_params:/etc/nginx/proxy_params:ro" -v "$PWD/infrastructure/nginx/trusted_proxies.conf:/etc/nginx/trusted_proxies.conf:ro" nginx:1.29.4-alpine nginx -t
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          config = Path("infrastructure/nginx/nginx.conf").read_text()
+          routes = re.findall(r"^\s*location\s+(\S+)\s+(\S+)", config, re.MULTILINE)
+          rpc_routes = [(modifier, path) for modifier, path in routes if path.startswith("/hausweis.")]
+          assert len(rpc_routes) == 14, f"expected 14 explicitly exposed RPC methods, got {len(rpc_routes)}"
+          assert all(modifier == "=" for modifier, _ in rpc_routes), "RPC routes must use exact-match locations"
+          assert not any(path.startswith("/hausweis.access.") or path.startswith("/hausweis.infrastructure.") for _, path in rpc_routes)
+          assert ("=", "/hausweis.organization.v1.OrganizationService/CreateOrganization") in rpc_routes
+          assert not any(path.startswith("/hausweis.organization.v1.OrganizationService/") and path.endswith(("InviteMember", "AcceptInvitation", "RevokeInvitation", "ListMemberships")) for _, path in rpc_routes)
+          PY
       - name: Build and boot only PostgreSQL and House Passport
         timeout-minutes: 10
         run: |
