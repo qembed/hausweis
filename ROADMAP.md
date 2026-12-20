@@ -54,6 +54,7 @@
 - [Pilot House Profile v0.1](docs/product/pilot-house-profile-v0.1.md) — предлагаемый baseline индивидуального дома для первого пилота, ограничения scope, инженерные гипотезы и критерии экспертной валидации.
 - [Pilot Checkpoint & Evidence Matrix v0.1](docs/product/pilot-checkpoint-evidence-matrix-v0.1.md) — пилотные контрольные события PH-00…PH-14, evidence provenance, Hold Point policy, роли reviewers и AI abstention.
 - [Construction Requirements Traceability Model v0.1](docs/product/construction-requirements-traceability-model-v0.1.md) — цепочка source edition/provision → requirement → applicability → project rule → checkpoint/evidence → authorized decision → Passport event.
+- [Construction Domain Data Ownership & Event Model v0.1](docs/product/construction-domain-data-ownership-event-model-v0.1.md) — владельцы канонических данных, агрегаты, event envelope, каталог событий и House Passport projection.
 
 ## Доменные контексты (логические границы)
 
