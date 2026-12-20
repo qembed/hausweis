@@ -109,8 +109,18 @@ impl ConstructionProjectServiceImpl {
         ).bind(project_id).bind(owner).fetch_one(&mut *tx).await.map_err(db_error)?;
         let project = project_from_row(&row)?;
         let baseline_row = insert_baseline(
-            &mut tx, project_id, 1, &display_name, profile, &site, "", owner
-        ).await?;
+            &mut tx,
+            BaselineDraft {
+                project_id,
+                version: 1,
+                display_name: &display_name,
+                profile,
+                site: &site,
+                reason: "",
+                actor: owner,
+            },
+        )
+        .await?;
         let baseline = baseline_from_row(&baseline_row)?;
 
         sqlx::query("INSERT INTO project_idempotency_keys(owner_user_id,idempotency_key,request_hash,project_id) VALUES ($1,$2,$3,$4)")
@@ -192,7 +202,19 @@ impl ConstructionProjectServiceImpl {
             return Err(ConnectError::aborted("project baseline version conflict; reload before retrying"));
         }
         let next_version = current_version + 1;
-        let row = insert_baseline(&mut tx, id, next_version, &display_name, profile, &site, reason, owner).await?;
+        let row = insert_baseline(
+            &mut tx,
+            BaselineDraft {
+                project_id: id,
+                version: next_version,
+                display_name: &display_name,
+                profile,
+                site: &site,
+                reason,
+                actor: owner,
+            },
+        )
+        .await?;
         sqlx::query("UPDATE construction_projects SET current_baseline_version=$2, updated_at=now() WHERE id=$1")
             .bind(id).bind(next_version).execute(&mut *tx).await.map_err(db_error)?;
         let baseline = baseline_from_row(&row)?;
@@ -246,7 +268,7 @@ impl ConstructionProjectService for ConstructionProjectServiceImpl {
         self.create(Self::actor(&context)?, request).await
     }
     async fn get_construction_project(&self, context: RequestContext, request: ServiceRequest<'_, GetConstructionProjectRequest>) -> ServiceResult<GetConstructionProjectResponse> {
-        self.get(Self::actor(&context)?, &request.project_id).await
+        self.get(Self::actor(&context)?, request.project_id).await
     }
     async fn list_my_construction_projects(&self, context: RequestContext, request: ServiceRequest<'_, ListMyConstructionProjectsRequest>) -> ServiceResult<ListMyConstructionProjectsResponse> {
         let request = ListMyConstructionProjectsRequest {
@@ -275,7 +297,7 @@ impl ConstructionProjectService for ConstructionProjectServiceImpl {
         self.publish_baseline(Self::actor(&context)?, request).await
     }
     async fn get_project_baseline(&self, context: RequestContext, request: ServiceRequest<'_, GetProjectBaselineRequest>) -> ServiceResult<GetProjectBaselineResponse> {
-        self.get_baseline(Self::actor(&context)?, &request.project_id, request.version).await
+        self.get_baseline(Self::actor(&context)?, request.project_id, request.version).await
     }
 }
 
@@ -288,7 +310,7 @@ fn validate_house_profile(value: i32) -> Result<i16, ConnectError> {
     if value == 1 { Ok(1) } else { Err(ConnectError::invalid_argument("house_profile must be DETACHED_SINGLE_FAMILY")) }
 }
 fn validate_site(site: ProjectSite) -> Result<ProjectSite, ConnectError> {
-    if site.country_code.trim().to_ascii_uppercase() != "LV" {
+    if !site.country_code.trim().eq_ignore_ascii_case("LV") {
         return Err(ConnectError::invalid_argument("country_code must be LV for the current MVP"));
     }
     if site.cadastral_designation.len() > 128 || site.address.len() > 512 || site.municipality.len() > 160 {
@@ -361,17 +383,38 @@ fn baseline_from_row(row: &sqlx::postgres::PgRow) -> Result<ProjectBaseline, Con
     })
 }
 
+struct BaselineDraft<'a> {
+    project_id: Uuid,
+    version: i64,
+    display_name: &'a str,
+    profile: i16,
+    site: &'a ProjectSite,
+    reason: &'a str,
+    actor: Uuid,
+}
+
 async fn insert_baseline(
-    tx: &mut Transaction<'_, Postgres>, project_id: Uuid, version: i64,
-    display_name: &str, profile: i16, site: &ProjectSite, reason: &str, actor: Uuid,
+    tx: &mut Transaction<'_, Postgres>,
+    draft: BaselineDraft<'_>,
 ) -> Result<sqlx::postgres::PgRow, ConnectError> {
     sqlx::query(
         "INSERT INTO project_baselines(project_id,version,display_name,house_profile,country_code,cadastral_designation,address,municipality,latitude,longitude,change_reason,published_by_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *"
-    ).bind(project_id).bind(version).bind(display_name).bind(profile).bind(&site.country_code)
-    .bind(&site.cadastral_designation).bind(&site.address).bind(&site.municipality)
-    .bind(if site.coordinates_present { Some(site.latitude) } else { None })
-    .bind(if site.coordinates_present { Some(site.longitude) } else { None })
-    .bind(reason).bind(actor).fetch_one(&mut **tx).await.map_err(db_error)
+    )
+    .bind(draft.project_id)
+    .bind(draft.version)
+    .bind(draft.display_name)
+    .bind(draft.profile)
+    .bind(&draft.site.country_code)
+    .bind(&draft.site.cadastral_designation)
+    .bind(&draft.site.address)
+    .bind(&draft.site.municipality)
+    .bind(if draft.site.coordinates_present { Some(draft.site.latitude) } else { None })
+    .bind(if draft.site.coordinates_present { Some(draft.site.longitude) } else { None })
+    .bind(draft.reason)
+    .bind(draft.actor)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(db_error)
 }
 
 async fn write_audit(tx: &mut Transaction<'_, Postgres>, project_id: Uuid, actor: Uuid, action: &str, version: i64) -> Result<(), ConnectError> {
