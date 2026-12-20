@@ -1,11 +1,11 @@
 use buffa::Message;
 use buffa_types::google::protobuf::Timestamp;
+use chrono::{DateTime, Utc};
 use hausweis_proto::proto::hausweis::{
     events::v1::EventEnvelope,
     project_documents::v1::ProjectDocumentUploadIntentCreatedEvent,
 };
-use ring::digest::{SHA256, digest};
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::{
@@ -66,10 +66,14 @@ pub async fn create_document_with_upload_intent(
     if command.metadata.baseline_version > i64::MAX as u64 {
         return Err(RepositoryError::InvalidRequest("baseline_version is too large"));
     }
-    let expires_at = command
+    let expires_at_unix = command
         .now_unix
         .checked_add(UPLOAD_INTENT_TTL_SECONDS)
         .ok_or(RepositoryError::InvalidRequest("upload expiry overflow"))?;
+    let occurred_at = DateTime::<Utc>::from_timestamp(command.now_unix, 0)
+        .ok_or(RepositoryError::InvalidRequest("invalid event timestamp"))?;
+    let expires_at = DateTime::<Utc>::from_timestamp(expires_at_unix, 0)
+        .ok_or(RepositoryError::InvalidRequest("invalid upload expiry"))?;
     let fingerprint = request_fingerprint(&command.metadata);
     let mut tx = pool.begin().await?;
 
@@ -140,7 +144,7 @@ pub async fn create_document_with_upload_intent(
     .await?;
 
     sqlx::query(
-        "INSERT INTO project_document_upload_intents (id, document_id, target_version, project_id, baseline_version, object_id, object_key, actor_id, idempotency_key, request_fingerprint, expected_size_bytes, declared_media_type, expected_sha256, state, expires_at) VALUES ($1,$2,1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,to_timestamp($13))",
+        "INSERT INTO project_document_upload_intents (id, document_id, target_version, project_id, baseline_version, object_id, object_key, actor_id, idempotency_key, request_fingerprint, expected_size_bytes, declared_media_type, expected_sha256, state, expires_at) VALUES ($1,$2,1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,$13)",
     )
     .bind(upload_intent_id)
     .bind(document_id)
@@ -168,7 +172,7 @@ pub async fn create_document_with_upload_intent(
         object_id: object_id.to_string(),
         expected_size_bytes: command.metadata.expected_size_bytes,
         declared_media_type: command.metadata.declared_media_type.trim().to_ascii_lowercase(),
-        expires_at: Some(Timestamp::from_unix_secs(expires_at)).into(),
+        expires_at: Some(Timestamp::from_unix_secs(expires_at_unix)).into(),
         ..Default::default()
     }
     .encode_to_vec();
@@ -189,24 +193,24 @@ pub async fn create_document_with_upload_intent(
     .encode_to_vec();
 
     sqlx::query(
-        "INSERT INTO project_document_audit_events (id, project_id, document_id, actor_id, action, occurred_at, metadata) VALUES ($1,$2,$3,$4,'project_document.upload_intent_created',to_timestamp($5),$6)",
+        "INSERT INTO project_document_audit_events (id, project_id, document_id, actor_id, action, occurred_at, metadata) VALUES ($1,$2,$3,$4,'project_document.upload_intent_created',$5,$6)",
     )
     .bind(Uuid::new_v4())
     .bind(command.metadata.project_id)
     .bind(document_id)
     .bind(command.actor_id)
-    .bind(command.now_unix)
+    .bind(occurred_at)
     .bind(&envelope)
     .execute(&mut *tx)
     .await?;
 
     sqlx::query(
-        "INSERT INTO project_document_outbox_events (id, aggregate_id, aggregate_version, event_type, event_version, payload, occurred_at) VALUES ($1,$2,1,'project_document.upload_intent_created',1,$3,to_timestamp($4))",
+        "INSERT INTO project_document_outbox_events (id, aggregate_id, aggregate_version, event_type, event_version, payload, occurred_at) VALUES ($1,$2,1,'project_document.upload_intent_created',1,$3,$4)",
     )
     .bind(event_id)
     .bind(document_id)
     .bind(&envelope)
-    .bind(command.now_unix)
+    .bind(occurred_at)
     .execute(&mut *tx)
     .await?;
 
@@ -222,7 +226,7 @@ pub async fn create_document_with_upload_intent(
         object_key,
         expected_size_bytes: command.metadata.expected_size_bytes,
         declared_media_type: command.metadata.declared_media_type.trim().to_ascii_lowercase(),
-        expires_at_unix: expires_at,
+        expires_at_unix,
         replayed: false,
     })
 }
@@ -231,7 +235,7 @@ fn upload_intent_from_row(
     row: &sqlx::postgres::PgRow,
     replayed: bool,
 ) -> Result<CreatedUploadIntent, RepositoryError> {
-    let expires_at: chrono::DateTime<chrono::Utc> = row.try_get("expires_at")?;
+    let expires_at: DateTime<Utc> = row.try_get("expires_at")?;
     let version: i64 = row.try_get("target_version")?;
     let baseline_version: i64 = row.try_get("baseline_version")?;
     let expected_size_bytes: i64 = row.try_get("expected_size_bytes")?;
@@ -252,12 +256,16 @@ fn upload_intent_from_row(
 
 fn decode_sha256(value: &str) -> Result<Vec<u8>, RepositoryError> {
     if value.len() != 64 {
-        return Err(RepositoryError::InvalidRequest("expected_sha256 must be 64 hex characters"));
+        return Err(RepositoryError::InvalidRequest(
+            "expected_sha256 must be 64 hex characters",
+        ));
     }
     let mut bytes = Vec::with_capacity(32);
     for pair in value.as_bytes().chunks_exact(2) {
-        let high = hex_nibble(pair[0]).ok_or(RepositoryError::InvalidRequest("expected_sha256 is invalid"))?;
-        let low = hex_nibble(pair[1]).ok_or(RepositoryError::InvalidRequest("expected_sha256 is invalid"))?;
+        let high = hex_nibble(pair[0])
+            .ok_or(RepositoryError::InvalidRequest("expected_sha256 is invalid"))?;
+        let low = hex_nibble(pair[1])
+            .ok_or(RepositoryError::InvalidRequest("expected_sha256 is invalid"))?;
         bytes.push((high << 4) | low);
     }
     Ok(bytes)
@@ -269,24 +277,4 @@ fn hex_nibble(value: u8) -> Option<u8> {
         b'a'..=b'f' => Some(value - b'a' + 10),
         _ => None,
     }
-}
-
-#[allow(dead_code)]
-fn _sha256_fingerprint_is_fixed_size(input: &[u8]) -> [u8; 32] {
-    let hash = digest(&SHA256, input);
-    let mut result = [0; 32];
-    result.copy_from_slice(hash.as_ref());
-    result
-}
-
-#[allow(dead_code)]
-async fn _lock_document_row(
-    tx: &mut Transaction<'_, Postgres>,
-    document_id: Uuid,
-) -> Result<(), sqlx::Error> {
-    sqlx::query("SELECT id FROM project_documents WHERE id=$1 FOR UPDATE")
-        .bind(document_id)
-        .fetch_one(&mut **tx)
-        .await?;
-    Ok(())
 }
