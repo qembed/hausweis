@@ -1290,6 +1290,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hausweis-project-documents-service"
+version = "0.1.0"
+dependencies = [
+ "ring",
+ "uuid",
+]
+
+[[package]]
 name = "hausweis-proto"
 version = "0.1.0"
 dependencies = [
