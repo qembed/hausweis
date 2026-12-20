@@ -1,3 +1,4 @@
+pub mod repository;
 pub mod storage;
 pub mod verification;
 
