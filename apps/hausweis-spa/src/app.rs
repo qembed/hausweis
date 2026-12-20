@@ -217,7 +217,7 @@ fn home(ctx: &AppContext) -> Dom {
                 Some("Состояние приложения"),
                 vec![html!("div", {
                     .class("status")
-                    .text_signal(ctx.state.connection.signal().map(|value| value.label()))
+                    .text(ctx.connection.label())
                 })],
             ),
             html!("div", {

@@ -10,7 +10,7 @@ use hausweis_spa::{
     api::mock::{MockConfig, MockOrganizationApi, Scenario},
     frp::sleep,
     mount,
-    state::{AppContext, AppState},
+    state::{AppContext, ConnectionState},
 };
 use wasm_bindgen::JsCast;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
@@ -56,7 +56,7 @@ fn open(path: &str, scenario: Scenario) -> App {
         latency_ms: 0,
     }));
     let context = Rc::new(AppContext {
-        state: AppState::default(),
+        connection: ConnectionState::default(),
         notices: Rc::default(),
         api,
     });

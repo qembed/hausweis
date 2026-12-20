@@ -41,7 +41,7 @@ pub fn start() {
         api::mock::MockConfig::from_query(&query),
     ));
     let context = Rc::new(state::AppContext {
-        state: state::AppState::default(),
+        connection: state::ConnectionState::default(),
         notices: Rc::default(),
         api,
     });

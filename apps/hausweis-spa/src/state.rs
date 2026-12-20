@@ -1,10 +1,7 @@
 //! Application-level facts only; derived UI values are never stored here.
 use std::{cell::Cell, rc::Rc};
 
-use futures_signals::{
-    signal::Mutable,
-    signal_vec::{MutableVec, SignalVec},
-};
+use futures_signals::signal_vec::{MutableVec, SignalVec};
 
 use crate::api::Api;
 
@@ -20,11 +17,6 @@ impl ConnectionState {
             Self::MockOnly => "Backend отключён · тестовый режим",
         }
     }
-}
-
-#[derive(Default)]
-pub struct AppState {
-    pub connection: Mutable<ConnectionState>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,9 +63,11 @@ impl Notices {
     }
 }
 
-/// Composition root output: everything a screen may depend on.
+/// Composition root output: everything a screen may depend on. `connection` is fixed at
+/// composition time (there is only the mock provider); it becomes a `Mutable` fact when a
+/// real transport can change it at run time.
 pub struct AppContext {
-    pub state: AppState,
+    pub connection: ConnectionState,
     pub notices: Rc<Notices>,
     pub api: Api,
 }
