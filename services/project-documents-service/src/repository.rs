@@ -2,13 +2,12 @@ use buffa::Message;
 use buffa_types::google::protobuf::Timestamp;
 use chrono::{DateTime, Utc};
 use hausweis_proto::proto::hausweis::{
-    events::v1::EventEnvelope,
-    project_documents::v1::ProjectDocumentUploadIntentCreatedEvent,
+    events::v1::EventEnvelope, project_documents::v1::ProjectDocumentUploadIntentCreatedEvent,
 };
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::{storage::ObjectKey, NewDocumentMetadata, request_fingerprint, validate_new_document};
+use crate::{NewDocumentMetadata, request_fingerprint, storage::ObjectKey, validate_new_document};
 
 const UPLOAD_INTENT_TTL_SECONDS: i64 = 300;
 
