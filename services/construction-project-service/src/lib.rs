@@ -72,6 +72,7 @@ impl ConstructionProjectServiceImpl {
         fingerprint_input.extend_from_slice(&site.latitude.to_bits().to_be_bytes());
         fingerprint_input.extend_from_slice(&site.longitude.to_bits().to_be_bytes());
         let fingerprint = digest(&SHA256, &fingerprint_input);
+        let fingerprint_bytes: &[u8] = fingerprint.as_ref();
         let project_id = Uuid::new_v4();
         let mut tx = self.pool.begin().await.map_err(db_error)?;
 
@@ -85,7 +86,7 @@ impl ConstructionProjectServiceImpl {
         ).bind(owner).bind(key).fetch_optional(&mut *tx).await.map_err(db_error)?;
         if let Some(row) = existing {
             let old_hash: Vec<u8> = row.try_get("request_hash").map_err(db_error)?;
-            if old_hash.as_slice() != fingerprint.as_ref() {
+            if old_hash.as_slice() != fingerprint_bytes {
                 return Err(ConnectError::already_exists("idempotency_key was already used with a different request"));
             }
             let existing_id: Uuid = row.try_get("project_id").map_err(db_error)?;
@@ -113,7 +114,7 @@ impl ConstructionProjectServiceImpl {
         let baseline = baseline_from_row(&baseline_row)?;
 
         sqlx::query("INSERT INTO project_idempotency_keys(owner_user_id,idempotency_key,request_hash,project_id) VALUES ($1,$2,$3,$4)")
-            .bind(owner).bind(key).bind(fingerprint.as_ref()).bind(project_id)
+            .bind(owner).bind(key).bind(fingerprint_bytes).bind(project_id)
             .execute(&mut *tx).await.map_err(db_error)?;
         write_audit(&mut tx, project_id, owner, "construction_project.created", 1).await?;
         enqueue_event(
