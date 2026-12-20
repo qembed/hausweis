@@ -8,10 +8,7 @@ use hausweis_proto::proto::hausweis::{
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::{
-    NewDocumentMetadata, request_fingerprint, validate_new_document,
-    storage::ObjectKey,
-};
+use crate::{storage::ObjectKey, NewDocumentMetadata, request_fingerprint, validate_new_document};
 
 const UPLOAD_INTENT_TTL_SECONDS: i64 = 300;
 
@@ -55,8 +52,7 @@ pub async fn create_document_with_upload_intent(
     pool: &PgPool,
     command: CreateDocumentCommand,
 ) -> Result<CreatedUploadIntent, RepositoryError> {
-    validate_new_document(&command.metadata)
-        .map_err(RepositoryError::InvalidRequest)?;
+    validate_new_document(&command.metadata).map_err(RepositoryError::InvalidRequest)?;
     let key = command.idempotency_key.trim();
     if key.is_empty() || key.len() > 128 {
         return Err(RepositoryError::InvalidRequest(
@@ -64,7 +60,9 @@ pub async fn create_document_with_upload_intent(
         ));
     }
     if command.metadata.baseline_version > i64::MAX as u64 {
-        return Err(RepositoryError::InvalidRequest("baseline_version is too large"));
+        return Err(RepositoryError::InvalidRequest(
+            "baseline_version is too large",
+        ));
     }
     let expires_at_unix = command
         .now_unix
@@ -171,7 +169,11 @@ pub async fn create_document_with_upload_intent(
         upload_intent_id: upload_intent_id.to_string(),
         object_id: object_id.to_string(),
         expected_size_bytes: command.metadata.expected_size_bytes,
-        declared_media_type: command.metadata.declared_media_type.trim().to_ascii_lowercase(),
+        declared_media_type: command
+            .metadata
+            .declared_media_type
+            .trim()
+            .to_ascii_lowercase(),
         expires_at: Some(Timestamp::from_unix_secs(expires_at_unix)).into(),
         ..Default::default()
     }
@@ -225,7 +227,11 @@ pub async fn create_document_with_upload_intent(
         object_id,
         object_key,
         expected_size_bytes: command.metadata.expected_size_bytes,
-        declared_media_type: command.metadata.declared_media_type.trim().to_ascii_lowercase(),
+        declared_media_type: command
+            .metadata
+            .declared_media_type
+            .trim()
+            .to_ascii_lowercase(),
         expires_at_unix,
         replayed: false,
     })
@@ -262,10 +268,12 @@ fn decode_sha256(value: &str) -> Result<Vec<u8>, RepositoryError> {
     }
     let mut bytes = Vec::with_capacity(32);
     for pair in value.as_bytes().chunks_exact(2) {
-        let high = hex_nibble(pair[0])
-            .ok_or(RepositoryError::InvalidRequest("expected_sha256 is invalid"))?;
-        let low = hex_nibble(pair[1])
-            .ok_or(RepositoryError::InvalidRequest("expected_sha256 is invalid"))?;
+        let high = hex_nibble(pair[0]).ok_or(RepositoryError::InvalidRequest(
+            "expected_sha256 is invalid",
+        ))?;
+        let low = hex_nibble(pair[1]).ok_or(RepositoryError::InvalidRequest(
+            "expected_sha256 is invalid",
+        ))?;
         bytes.push((high << 4) | low);
     }
     Ok(bytes)
