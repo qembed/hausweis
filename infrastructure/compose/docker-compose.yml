@@ -16,6 +16,8 @@ services:
       ACCESS_MIGRATOR_PASSWORD: ${ACCESS_MIGRATOR_PASSWORD:?Set ACCESS_MIGRATOR_PASSWORD in .env}
       HOUSE_PASSPORT_DB_PASSWORD: ${HOUSE_PASSPORT_DB_PASSWORD:?Set HOUSE_PASSPORT_DB_PASSWORD in .env}
       HOUSE_PASSPORT_MIGRATOR_PASSWORD: ${HOUSE_PASSPORT_MIGRATOR_PASSWORD:?Set HOUSE_PASSPORT_MIGRATOR_PASSWORD in .env}
+      CONSTRUCTION_PROJECT_DB_PASSWORD: ${CONSTRUCTION_PROJECT_DB_PASSWORD:?Set CONSTRUCTION_PROJECT_DB_PASSWORD in .env}
+      CONSTRUCTION_PROJECT_MIGRATOR_PASSWORD: ${CONSTRUCTION_PROJECT_MIGRATOR_PASSWORD:?Set CONSTRUCTION_PROJECT_MIGRATOR_PASSWORD in .env}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -53,6 +55,7 @@ services:
       - organization-service
       - access-control-service
       - house-passport-service
+      - construction-project-service
       - notification-worker
     ports:
       - "127.0.0.1:8088:80"
@@ -147,6 +150,24 @@ services:
       AUTH_AUDIENCE: ${IDENTITY_JWT_AUDIENCE:-hausweis-api}
       RUST_LOG: info
 
+  construction-project-service:
+    image: hausweis/construction-project-service:local
+    build:
+      context: ../..
+      dockerfile: services/construction-project-service/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://construction_project_app:${CONSTRUCTION_PROJECT_DB_PASSWORD}@postgres:5432/construction_project_db
+      MIGRATOR_DATABASE_URL: postgres://construction_project_migrator:${CONSTRUCTION_PROJECT_MIGRATOR_PASSWORD}@postgres:5432/construction_project_db
+      HTTP_ADDR: 0.0.0.0:8080
+      AUTH_REQUIRED: "true"
+      AUTH_JWKS_JSON: ${IDENTITY_JWKS_JSON:?Set IDENTITY_JWKS_JSON in .env}
+      AUTH_ISSUER: ${IDENTITY_JWT_ISSUER:-https://api.hausweis.local}
+      AUTH_AUDIENCE: ${IDENTITY_JWT_AUDIENCE:-hausweis-api}
+      RUST_LOG: info
   nats:
     image: ${NATS_IMAGE:-nats:2.15.3-alpine}
     restart: unless-stopped

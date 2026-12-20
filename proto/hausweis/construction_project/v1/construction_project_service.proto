@@ -1,0 +1,111 @@
+syntax = "proto3";
+
+package hausweis.construction_project.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service ConstructionProjectService {
+  rpc CreateConstructionProject(CreateConstructionProjectRequest) returns (CreateConstructionProjectResponse);
+  rpc GetConstructionProject(GetConstructionProjectRequest) returns (GetConstructionProjectResponse);
+  rpc ListMyConstructionProjects(ListMyConstructionProjectsRequest) returns (ListMyConstructionProjectsResponse);
+  rpc PublishProjectBaseline(PublishProjectBaselineRequest) returns (PublishProjectBaselineResponse);
+  rpc GetProjectBaseline(GetProjectBaselineRequest) returns (GetProjectBaselineResponse);
+}
+
+enum ConstructionProjectStatus {
+  CONSTRUCTION_PROJECT_STATUS_UNSPECIFIED = 0;
+  CONSTRUCTION_PROJECT_STATUS_ACTIVE = 1;
+  CONSTRUCTION_PROJECT_STATUS_ARCHIVED = 2;
+}
+
+enum HouseProfile {
+  HOUSE_PROFILE_UNSPECIFIED = 0;
+  HOUSE_PROFILE_DETACHED_SINGLE_FAMILY = 1;
+}
+
+message ProjectSite {
+  string country_code = 1;
+  string cadastral_designation = 2;
+  string address = 3;
+  string municipality = 4;
+  double latitude = 5;
+  double longitude = 6;
+  bool coordinates_present = 7;
+}
+
+message ProjectBaseline {
+  string project_id = 1;
+  uint64 version = 2;
+  string display_name = 3;
+  HouseProfile house_profile = 4;
+  ProjectSite site = 5;
+  string change_reason = 6;
+  google.protobuf.Timestamp published_at = 7;
+  string published_by_user_id = 8;
+}
+
+message ConstructionProject {
+  string project_id = 1;
+  string owner_user_id = 2;
+  ConstructionProjectStatus status = 3;
+  uint64 current_baseline_version = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message CreateConstructionProjectRequest {
+  string idempotency_key = 1;
+  string display_name = 2;
+  HouseProfile house_profile = 3;
+  ProjectSite site = 4;
+}
+message CreateConstructionProjectResponse {
+  ConstructionProject project = 1;
+  ProjectBaseline baseline = 2;
+}
+
+message GetConstructionProjectRequest { string project_id = 1; }
+message GetConstructionProjectResponse {
+  ConstructionProject project = 1;
+  ProjectBaseline current_baseline = 2;
+}
+
+message ListMyConstructionProjectsRequest {
+  uint32 page_size = 1;
+  string page_token = 2;
+}
+message ListMyConstructionProjectsResponse {
+  repeated ConstructionProject projects = 1;
+  string next_page_token = 2;
+}
+
+message PublishProjectBaselineRequest {
+  string project_id = 1;
+  uint64 expected_current_version = 2;
+  string change_reason = 3;
+  string display_name = 4;
+  HouseProfile house_profile = 5;
+  ProjectSite site = 6;
+}
+message PublishProjectBaselineResponse { ProjectBaseline baseline = 1; }
+
+message GetProjectBaselineRequest {
+  string project_id = 1;
+  uint64 version = 2;
+}
+message GetProjectBaselineResponse { ProjectBaseline baseline = 1; }
+
+// Versioned payload stored in the transactional outbox.
+message ConstructionProjectCreatedPayload {
+  string project_id = 1;
+  string owner_user_id = 2;
+  uint64 baseline_version = 3;
+  google.protobuf.Timestamp occurred_at = 4;
+}
+message ProjectBaselinePublishedPayload {
+  string project_id = 1;
+  string owner_user_id = 2;
+  uint64 baseline_version = 3;
+  string change_reason = 4;
+  google.protobuf.Timestamp occurred_at = 5;
+}

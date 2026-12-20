@@ -14,6 +14,7 @@ members = [
     "services/organization-service",
     "services/access-control-service",
     "services/house-passport-service",
+    "services/construction-project-service",
 ]
 
 [workspace.package]

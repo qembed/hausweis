@@ -1182,6 +1182,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "hausweis-construction-project-service"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "buffa",
+ "buffa-types",
+ "chrono",
+ "connectrpc",
+ "hausweis-auth-context",
+ "hausweis-proto",
+ "hausweis-service-runtime",
+ "ring",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
 name = "hausweis-house-passport-service"
 version = "0.1.0"
 dependencies = [

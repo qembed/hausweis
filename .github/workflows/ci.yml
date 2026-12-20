@@ -24,6 +24,7 @@ jobs:
       notification_provider: ${{ steps.filter.outputs.notification_provider }}
       notification_worker: ${{ steps.filter.outputs.notification_worker }}
       spa: ${{ steps.filter.outputs.spa }}
+      construction_project: ${{ steps.filter.outputs.construction_project }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,10 +76,23 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'crates/hausweis-notification-provider/**'
+            construction_project:
+              - 'services/construction-project-service/**'
+              - 'proto/hausweis/construction_project/**'
+              - 'crates/hausweis-proto/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'infrastructure/compose/docker-compose.yml'
+              - 'infrastructure/postgres/init-databases.sh'
+              - 'infrastructure/nginx/nginx.conf'
+              - 'infrastructure/nginx/nginx.tls.conf'
+              - '.env.example'
+              - '.github/workflows/ci.yml'
             platform:
               - 'crates/hausweis-auth-context/**'
               - 'crates/hausweis-rpc/**'
               - 'services/organization-service/**'
+              - 'services/construction-project-service/**'
               - 'services/access-control-service/**'
               - 'services/workflow-worker/**'
               - 'services/notification-worker/**'
@@ -94,6 +108,7 @@ jobs:
               - 'proto/hausweis/transport/**'
               - 'proto/hausweis/infrastructure/**'
               - 'proto/hausweis/organization/**'
+              - 'proto/hausweis/construction_project/**'
               - 'proto/hausweis/access/**'
               - 'infrastructure/centrifugo/**'
               - 'infrastructure/temporal/**'
@@ -392,7 +407,7 @@ jobs:
       - name: Validate Compose configuration
         run: docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml -f /tmp/identity-ci.override.yml config --quiet
       - name: Validate NGINX Gateway configuration
-        run: docker run --rm --add-host identity-service:127.0.0.1 --add-host organization-service:127.0.0.1 --add-host access-control-service:127.0.0.1 --add-host house-passport-service:127.0.0.1 --add-host notification-worker:127.0.0.1 -v "$PWD/infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/infrastructure/nginx/proxy_params:/etc/nginx/proxy_params:ro" -v "$PWD/infrastructure/nginx/trusted_proxies.conf:/etc/nginx/trusted_proxies.conf:ro" nginx:1.29.4-alpine nginx -t
+        run: docker run --rm --add-host identity-service:127.0.0.1 --add-host organization-service:127.0.0.1 --add-host access-control-service:127.0.0.1 --add-host house-passport-service:127.0.0.1 --add-host construction-project-service:127.0.0.1 --add-host notification-worker:127.0.0.1 -v "$PWD/infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/infrastructure/nginx/proxy_params:/etc/nginx/proxy_params:ro" -v "$PWD/infrastructure/nginx/trusted_proxies.conf:/etc/nginx/trusted_proxies.conf:ro" nginx:1.29.4-alpine nginx -t
       - name: Validate Identity smoke-test script
         run: bash -n services/identity-service/tests/identity-smoke.sh
       - name: Build and start only PostgreSQL and Identity
@@ -426,6 +441,87 @@ jobs:
       - name: Collect Identity logs on failure
         if: failure()
         run: docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml -f /tmp/identity-ci.override.yml logs --no-color postgres identity-service
+  construction-project-rust:
+    needs: changes
+    if: needs.changes.outputs.construction_project == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libprotobuf-dev pkg-config
+      - name: Format Construction Project service
+        run: cargo fmt --package hausweis-construction-project-service
+      - name: Check generated contract and service
+        run: cargo check -p hausweis-proto -p hausweis-construction-project-service
+      - name: Clippy Construction Project service
+        run: cargo clippy -p hausweis-construction-project-service --all-targets -- -D warnings
+      - name: Test Construction Project service
+        run: cargo test -p hausweis-construction-project-service --all-targets
+
+  construction-project-compose:
+    needs: changes
+    if: needs.changes.outputs.construction_project == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Protobuf CLI for ConnectRPC contract tests
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Prepare isolated Compose environment
+        run: |
+          cp .env.example .env
+          openssl genpkey -algorithm ED25519 -out /tmp/identity-ed25519.pem
+          openssl pkcs8 -topk8 -nocrypt -in /tmp/identity-ed25519.pem -outform DER -out /tmp/identity-ed25519.pk8
+          PUBLIC_KEY="$(openssl pkey -in /tmp/identity-ed25519.pem -pubout -outform DER | tail -c 32 | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+          sed -i "s|/absolute/path/to/identity-ed25519.pk8|/tmp/identity-ed25519.pk8|" .env
+          openssl rand -base64 32 > /tmp/identity-delivery-encryption-key.base64
+          sed -i "s|/absolute/path/to/identity-delivery-encryption-key.base64|/tmp/identity-delivery-encryption-key.base64|" .env
+          JWKS="{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"kid\":\"hausweis-local-1\",\"x\":\"$PUBLIC_KEY\"}]}"
+          sed -i "s|replace-with-matching-public-jwks-json|$JWKS|" .env
+          cat >/tmp/construction-ci.override.yml <<'EOF'
+          services:
+            construction-project-service:
+              ports:
+                - "127.0.0.1:18082:8080"
+          EOF
+      - name: Validate Compose and NGINX configuration
+        run: |
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml -f /tmp/construction-ci.override.yml config --quiet
+          docker run --rm --add-host identity-service:127.0.0.1 --add-host organization-service:127.0.0.1 --add-host house-passport-service:127.0.0.1 --add-host construction-project-service:127.0.0.1 --add-host notification-worker:127.0.0.1 -v "$PWD/infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/infrastructure/nginx/proxy_params:/etc/nginx/proxy_params:ro" -v "$PWD/infrastructure/nginx/trusted_proxies.conf:/etc/nginx/trusted_proxies.conf:ro" nginx:1.29.4-alpine nginx -t
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          for name in ("nginx.conf", "nginx.tls.conf"):
+              config = Path(f"infrastructure/nginx/{name}").read_text()
+              routes = re.findall(r"^\s*location\s+(\S+)\s+(\S+)", config, re.MULTILINE)
+              routes = [(modifier, path) for modifier, path in routes if path.startswith("/hausweis.")]
+              assert len(routes) == 19, f"{name}: expected 19 RPC routes, got {len(routes)}"
+              assert all(modifier == "=" for modifier, _ in routes), f"{name}: RPC paths must be exact matches"
+              expected = {
+                  "/hausweis.construction_project.v1.ConstructionProjectService/CreateConstructionProject",
+                  "/hausweis.construction_project.v1.ConstructionProjectService/GetConstructionProject",
+                  "/hausweis.construction_project.v1.ConstructionProjectService/ListMyConstructionProjects",
+                  "/hausweis.construction_project.v1.ConstructionProjectService/PublishProjectBaseline",
+                  "/hausweis.construction_project.v1.ConstructionProjectService/GetProjectBaseline",
+              }
+              assert expected <= {path for _, path in routes}
+          PY
+      - name: Build and boot Construction Project with isolated PostgreSQL
+        timeout-minutes: 15
+        run: |
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml -f /tmp/construction-ci.override.yml up -d --build postgres construction-project-service
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18082/healthz >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:18082/healthz >/dev/null
+          AUTH_STATUS="$(curl -sS -o /tmp/construction-auth-error.json -w '%{http_code}' -X POST -H 'Content-Type: application/proto' http://127.0.0.1:18082/hausweis.construction_project.v1.ConstructionProjectService/CreateConstructionProject)"
+          test "$AUTH_STATUS" = "401"
+          bash services/construction-project-service/tests/construction-project-smoke.sh
+          docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml -f /tmp/construction-ci.override.yml down -v
+      - name: Collect Construction Project logs on failure
+        if: failure()
+        run: docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml -f /tmp/construction-ci.override.yml logs --no-color postgres construction-project-service
+
   passport-service-rust:
     needs: changes
     if: needs.changes.outputs.passport_service == 'true'
@@ -464,9 +560,9 @@ jobs:
         run: docker compose --env-file .env --env-file infrastructure/versions.env -f infrastructure/compose/docker-compose.yml config --quiet
       - name: Validate NGINX default-deny RPC allowlist
         run: |
-          docker run --rm --add-host identity-service:127.0.0.1 --add-host organization-service:127.0.0.1 --add-host house-passport-service:127.0.0.1 --add-host notification-worker:127.0.0.1 -v "$PWD/infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/infrastructure/nginx/proxy_params:/etc/nginx/proxy_params:ro" -v "$PWD/infrastructure/nginx/trusted_proxies.conf:/etc/nginx/trusted_proxies.conf:ro" nginx:1.29.4-alpine nginx -t
+          docker run --rm --add-host identity-service:127.0.0.1 --add-host organization-service:127.0.0.1 --add-host house-passport-service:127.0.0.1 --add-host construction-project-service:127.0.0.1 --add-host notification-worker:127.0.0.1 -v "$PWD/infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/infrastructure/nginx/proxy_params:/etc/nginx/proxy_params:ro" -v "$PWD/infrastructure/nginx/trusted_proxies.conf:/etc/nginx/trusted_proxies.conf:ro" nginx:1.29.4-alpine nginx -t
           openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/tls.key -out /tmp/tls.crt -days 1 -subj /CN=localhost
-          docker run --rm --add-host identity-service:127.0.0.1 --add-host organization-service:127.0.0.1 --add-host house-passport-service:127.0.0.1 -v "$PWD/infrastructure/nginx/nginx.tls.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/infrastructure/nginx/proxy_params:/etc/nginx/proxy_params:ro" -v /tmp/tls.crt:/run/secrets/tls.crt:ro -v /tmp/tls.key:/run/secrets/tls.key:ro nginx:1.29.4-alpine nginx -t
+          docker run --rm --add-host identity-service:127.0.0.1 --add-host organization-service:127.0.0.1 --add-host house-passport-service:127.0.0.1 --add-host construction-project-service:127.0.0.1 -v "$PWD/infrastructure/nginx/nginx.tls.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/infrastructure/nginx/proxy_params:/etc/nginx/proxy_params:ro" -v /tmp/tls.crt:/run/secrets/tls.crt:ro -v /tmp/tls.key:/run/secrets/tls.key:ro nginx:1.29.4-alpine nginx -t
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -478,9 +574,17 @@ jobs:
 
           for name in ("nginx.conf", "nginx.tls.conf"):
               routes = rpc_routes(name)
-              assert len(routes) == 14, f"{name}: expected 14 explicitly exposed RPC methods, got {len(routes)}"
+              assert len(routes) == 19, f"{name}: expected 19 explicitly exposed RPC methods, got {len(routes)}"
               assert all(modifier == "=" for modifier, _ in routes), f"{name}: RPC routes must use exact-match locations"
               assert not any(path.startswith("/hausweis.access.") or path.startswith("/hausweis.infrastructure.") for _, path in routes)
+              construction_methods = {
+                  "/hausweis.construction_project.v1.ConstructionProjectService/CreateConstructionProject",
+                  "/hausweis.construction_project.v1.ConstructionProjectService/GetConstructionProject",
+                  "/hausweis.construction_project.v1.ConstructionProjectService/ListMyConstructionProjects",
+                  "/hausweis.construction_project.v1.ConstructionProjectService/PublishProjectBaseline",
+                  "/hausweis.construction_project.v1.ConstructionProjectService/GetProjectBaseline",
+              }
+              assert construction_methods <= {path for _, path in routes}, f"{name}: Construction Project routes missing"
               assert ("=", "/hausweis.organization.v1.OrganizationService/CreateOrganization") in routes
               assert not any(path.startswith("/hausweis.organization.v1.OrganizationService/") and path.endswith(("InviteMember", "AcceptInvitation", "RevokeInvitation", "ListMemberships")) for _, path in routes)
           assert sorted(rpc_routes("nginx.conf")) == sorted(rpc_routes("nginx.tls.conf")), "plain and TLS RPC allowlists must be identical"
