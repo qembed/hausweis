@@ -1,12 +1,8 @@
-use std::{
-    future::Future,
-    pin::Pin,
-};
+use std::{future::Future, pin::Pin};
 
 use uuid::Uuid;
 
-pub type StorageFuture<'a, T> =
-    Pin<Box<dyn Future<Output = Result<T, StorageError>> + Send + 'a>>;
+pub type StorageFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, StorageError>> + Send + 'a>>;
 
 /// Opaque object key. Constructors deliberately avoid project IDs and filenames.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -101,7 +97,10 @@ pub fn validate_upload_constraints(
     if constraints.max_size_bytes == 0
         || constraints.max_size_bytes > crate::MAX_UPLOAD_BYTES
         || constraints.expires_at_unix <= now_unix
-        || constraints.expires_at_unix.checked_sub(now_unix).is_none_or(|ttl| ttl > 300)
+        || constraints
+            .expires_at_unix
+            .checked_sub(now_unix)
+            .is_none_or(|ttl| ttl > 300)
         || !matches!(
             constraints.content_type.as_str(),
             "application/pdf" | "image/jpeg" | "image/png"
@@ -120,9 +119,11 @@ mod tests {
 
     use super::*;
 
+    type StoredObject = (Vec<u8>, Option<String>);
+
     #[derive(Default)]
     pub(crate) struct MemoryStorage {
-        objects: Mutex<HashMap<String, (Vec<u8>, Option<String>)>>,
+        objects: Mutex<HashMap<String, StoredObject>>,
     }
 
     impl MemoryStorage {
@@ -176,7 +177,11 @@ mod tests {
                 let objects = self.objects.lock().map_err(|_| StorageError::Internal)?;
                 let (bytes, _) = objects.get(key.as_str()).ok_or(StorageError::NotFound)?;
                 let hash = digest(&SHA256, bytes);
-                Ok(hash.as_ref().iter().map(|byte| format!("{byte:02x}")).collect())
+                Ok(hash
+                    .as_ref()
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect())
             })
         }
 
@@ -207,7 +212,9 @@ mod tests {
                 if actual != expected_sha256 {
                     return Err(StorageError::IntegrityMismatch);
                 }
-                let object = objects.remove(source.as_str()).ok_or(StorageError::NotFound)?;
+                let object = objects
+                    .remove(source.as_str())
+                    .ok_or(StorageError::NotFound)?;
                 let head = ObjectHead {
                     size_bytes: object.0.len() as u64,
                     media_type: object.1.clone(),
@@ -299,7 +306,10 @@ mod tests {
             .await
             .expect("matching checksum promotes object");
         assert_eq!(head.size_bytes, bytes.len() as u64);
-        assert_eq!(storage.head_object(&source).await, Err(StorageError::NotFound));
+        assert_eq!(
+            storage.head_object(&source).await,
+            Err(StorageError::NotFound)
+        );
         assert_eq!(
             storage
                 .head_object(&destination)
