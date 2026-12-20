@@ -464,6 +464,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install Protobuf CLI for ConnectRPC contract tests
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - name: Prepare isolated Compose environment
         run: |
           cp .env.example .env
