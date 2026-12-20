@@ -36,7 +36,7 @@
 | P1. Latvia compliance foundation | Реестр нормативных источников, редакций, применимости и экспертных владельцев; legal/data governance review | Проверены источники, ответственность и ограничения AI; определены обязательные проверки | Запланировано |
 | P2. Construction Project foundation | Проект строительства, участок, координаты/адрес, owner context, версии и scoped participants | Protobuf contracts, migrations, authz, audit, contract/integration tests | Запланировано |
 | P3. Project documents & evidence | Upload собственного проекта, версии, metadata, object storage, provenance и access | Проверка MIME/размера, malware scanning strategy, short-lived access, hash/audit | Запланировано |
-| P4. Construction planning | Шаблоны этапов, зависимости, checkpoints, обязательные evidence и версия плана | Пилотный тип дома и согласованный stage catalogue | Запланировано |
+| P4. Construction planning | Шаблоны этапов, зависимости, checkpoints, обязательные evidence и версия плана | Пилотный тип дома и согласованный stage catalogue | Каталог v0.1 подготовлен; требуется экспертная валидация |
 | P5. Contractor participation | Профили/специализации, приглашение на этап, scope, сроки, contract records, scoped ACL | Organization/Identity integration; payments остаются вне платформы | Запланировано |
 | P6. Quality & risk engine | Deterministic checks, risk model v1, AI-assisted findings с provenance и rule/model version | Экспертно проверенный ruleset; тестовый набор; human override audit | Запланировано |
 | P7. Technical supervision | Назначение независимого специалиста, заключения, conflict-of-interest controls | Квалификационные критерии и процесс независимого назначения | Запланировано |
@@ -46,7 +46,7 @@
 | P11. Marketplace expansion | Полный каталог архитектурных проектов и contractor discovery/offers | Доказанная ликвидность спроса/предложения, лицензии проектов, trust/safety | После MVP |
 | P12. Payments & lifecycle services | In-platform billing/escrow и эксплуатация дома | Отдельный legal, payments-provider и risk assessment | Отложено |
 
-## Доменные контексты (логические границы)
+## Продуктовые спецификации\n\n- [Construction Stage Catalogue v0.1](docs/product/construction-stage-catalogue.md) — жизненный цикл дома, этапы ST-00…ST-16, checkpoints, hold points, evidence и правила приёмки.\n\n## Доменные контексты (логические границы)
 
 | Контекст | Ответственность |
 |---|---|
