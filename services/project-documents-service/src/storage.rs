@@ -127,12 +127,7 @@ mod tests {
     }
 
     impl MemoryStorage {
-        pub(crate) fn put(
-            &self,
-            key: &ObjectKey,
-            bytes: Vec<u8>,
-            media_type: Option<String>,
-        ) {
+        pub(crate) fn put(&self, key: &ObjectKey, bytes: Vec<u8>, media_type: Option<String>) {
             self.objects
                 .lock()
                 .expect("memory storage lock")
