@@ -34,8 +34,8 @@
 |---|---|---|---|
 | P0. Product definition | Product Vision, MVP scope, ADR-0025, glossary, pilot hypotheses | Зафиксированы owner / Latvia / risk-based / no-payments / platform-managed passport | Документация подготовлена |
 | P1. Latvia compliance foundation | Реестр нормативных источников, редакций, применимости и экспертных владельцев; legal/data governance review | Проверены источники, ответственность и ограничения AI; определены обязательные проверки | Source Register v0.1 подготовлен; требуется экспертная проверка применимости и требований |
-| P2. Construction Project foundation | Проект строительства, участок, owner context, immutable Project Baseline, audit/outbox и ConnectRPC | Protobuf, PostgreSQL, owner-scoped RPC, contract/integration CI | В реализации: первый backend vertical slice; см. [Construction Project Service Foundation v0.1](docs/architecture/construction-project-service-foundation-v0.1.md) |
-| P3. Project documents & evidence | Upload собственного проекта, версии, metadata, object storage, provenance и access | Проверка MIME/размера, malware scanning strategy, short-lived access, hash/audit | Запланировано |
+| P2. Construction Project foundation | Проект строительства, участок, owner context, immutable Project Baseline, audit/outbox и ConnectRPC | Protobuf, PostgreSQL, owner-scoped RPC, contract/integration CI | Реализовано: PR #45 merged; см. [Construction Project Service Foundation v0.1](docs/architecture/construction-project-service-foundation-v0.1.md) |
+| P3. Project documents & evidence | Upload собственного проекта, immutable versions, metadata, object storage, provenance и scoped access | MIME/size validation, quarantine + malware scanning, short-lived URLs, SHA-256, audit/outbox, integration CI | Проектирование P3.1 завершено: [ADR-0026](docs/adr/0026-object-storage-for-project-documents-and-evidence.md), [Project Documents Service Specification v0.1](docs/architecture/project-documents-service-specification-v0.1.md); backend implementation next |
 | P4. Construction planning | Шаблоны этапов, зависимости, checkpoints, обязательные evidence и версия плана | Пилотный тип дома и согласованный stage catalogue | Stage Catalogue v0.1 и Pilot House Profile v0.1 подготовлены; требуется экспертная валидация |
 | P5. Contractor participation | Профили/специализации, приглашение на этап, scope, сроки, contract records, scoped ACL | Organization/Identity integration; payments остаются вне платформы | Запланировано |
 | P6. Quality & risk engine | Deterministic checks, risk model v1, AI-assisted findings с provenance и rule/model version | Экспертно проверенный ruleset; тестовый набор; human override audit | Risk Matrix v1 подготовлена; требуется экспертная калибровка и Latvian compliance validation |
@@ -45,6 +45,11 @@
 | P10. Latvia pilot | Ограниченный пилот на одном типе дома/наборе этапов и реальных специалистах | Подтверждённый Pilot House Profile, экспертно утверждённые checks, end-to-end acceptance criteria, security/privacy review, operational support | Запланировано |
 | P11. Marketplace expansion | Полный каталог архитектурных проектов и contractor discovery/offers | Доказанная ликвидность спроса/предложения, лицензии проектов, trust/safety | После MVP |
 | P12. Payments & lifecycle services | In-platform billing/escrow и эксплуатация дома | Отдельный legal, payments-provider и risk assessment | Отложено |
+
+## Архитектурные спецификации
+
+- [ADR-0026: Object Storage for Project Documents and Evidence](docs/adr/0026-object-storage-for-project-documents-and-evidence.md) — provider-neutral S3-compatible storage, private quarantine/clean namespaces, short-lived upload/download capabilities, malware scanning, integrity, retention and EU residency gates.
+- [Project Documents Service Specification v0.1](docs/architecture/project-documents-service-specification-v0.1.md) — P3.1 domain model, RPC surface, upload lifecycle, authorization, persistence, scanning and test plan.
 
 ## Продуктовые спецификации
 
