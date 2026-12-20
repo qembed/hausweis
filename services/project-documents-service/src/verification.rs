@@ -69,14 +69,7 @@ mod tests {
     #[test]
     fn verifies_size_checksum_and_detected_type() {
         assert_eq!(
-            verify_uploaded_object(
-                8,
-                8,
-                "application/pdf",
-                Some(HASH),
-                HASH,
-                b"%PDF-1.7"
-            ),
+            verify_uploaded_object(8, 8, "application/pdf", Some(HASH), HASH, b"%PDF-1.7"),
             Ok("application/pdf")
         );
     }
@@ -88,7 +81,14 @@ mod tests {
             Err(StorageError::IntegrityMismatch)
         );
         assert_eq!(
-            verify_uploaded_object(8, 8, "application/pdf", Some(&"f".repeat(64)), HASH, b"%PDF-1.7"),
+            verify_uploaded_object(
+                8,
+                8,
+                "application/pdf",
+                Some(&"f".repeat(64)),
+                HASH,
+                b"%PDF-1.7"
+            ),
             Err(StorageError::IntegrityMismatch)
         );
         assert_eq!(
