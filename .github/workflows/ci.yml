@@ -465,7 +465,7 @@ jobs:
           import re
 
           config = Path("infrastructure/nginx/nginx.conf").read_text()
-          routes = re.findall(r"^\\s*location\\s+(\\S+)\\s+(\\S+)", config, re.MULTILINE)
+          routes = re.findall(r"^\s*location\s+(\S+)\s+(\S+)", config, re.MULTILINE)
           rpc_routes = [(modifier, path) for modifier, path in routes if path.startswith("/hausweis.")]
           assert len(rpc_routes) == 14, f"expected 14 explicitly exposed RPC methods, got {len(rpc_routes)}"
           assert all(modifier == "=" for modifier, _ in rpc_routes), "RPC routes must use exact-match locations"
