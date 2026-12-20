@@ -183,7 +183,7 @@ mod tests {
     fn upload_state_machine_fails_closed() {
         assert!(UploadState::Created.can_transition_to(UploadState::Uploading));
         assert!(UploadState::ScanPending.can_transition_to(UploadState::Rejected));
-        assert!(!UploadState::ScanPending.can_transition_to(UploadState::Completed) == false);
+        assert!(UploadState::ScanPending.can_transition_to(UploadState::Completed));
         assert!(!UploadState::Rejected.can_transition_to(UploadState::Completed));
         assert!(!UploadState::Created.can_transition_to(UploadState::Completed));
     }
