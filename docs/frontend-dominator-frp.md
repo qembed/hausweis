@@ -1,5 +1,7 @@
 # Frontend engineering rules — Dominator + FRP
 
+**Для LLM-агентов:** рабочая инструкция с проверяемыми правилами и примерами из кода — [`docs/frontend/LLM.md`](frontend/LLM.md).
+
 **Нормативный источник:** переданный проектом файл FRP_DOMINATOR_RULES_3.md. Этот документ фиксирует архитектурные ограничения для всего frontend hAusWeis; подробные правила API и code-review остаются в исходном документе.
 
 **Стек:** Rust → WebAssembly, dominator 0.5.38, futures-signals 0.3.34, wasm-bindgen. Перед использованием API сверять сигнатуры с закреплёнными версиями crate.
