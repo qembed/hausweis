@@ -46,7 +46,11 @@
 | P11. Marketplace expansion | Полный каталог архитектурных проектов и contractor discovery/offers | Доказанная ликвидность спроса/предложения, лицензии проектов, trust/safety | После MVP |
 | P12. Payments & lifecycle services | In-platform billing/escrow и эксплуатация дома | Отдельный legal, payments-provider и risk assessment | Отложено |
 
-## Продуктовые спецификации\n\n- [Construction Stage Catalogue v0.1](docs/product/construction-stage-catalogue.md) — жизненный цикл дома, этапы ST-00…ST-16, checkpoints, hold points, evidence и правила приёмки.\n\n## Доменные контексты (логические границы)
+## Продуктовые спецификации
+
+- [Construction Stage Catalogue v0.1](docs/product/construction-stage-catalogue.md) — жизненный цикл дома, этапы ST-00…ST-16, checkpoints, hold points, evidence и правила приёмки.
+
+## Доменные контексты (логические границы)
 
 | Контекст | Ответственность |
 |---|---|
