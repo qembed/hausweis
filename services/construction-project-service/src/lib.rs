@@ -55,12 +55,23 @@ impl ConstructionProjectServiceImpl {
         if key.is_empty() || key.len() > 128 {
             return Err(ConnectError::invalid_argument("idempotency_key must be between 1 and 128 bytes"));
         }
-        let fingerprint_input = format!(
-            "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
-            display_name, profile, site.country_code, site.cadastral_designation,
-            site.address, site.municipality, site.coordinates_present, site.latitude, site.longitude
-        );
-        let fingerprint = digest(&SHA256, fingerprint_input.as_bytes());
+        // Length-prefix each value to avoid delimiter ambiguity in owner-supplied text.
+        let mut fingerprint_input = Vec::new();
+        for field in [
+            display_name.as_bytes(),
+            site.country_code.as_bytes(),
+            site.cadastral_designation.as_bytes(),
+            site.address.as_bytes(),
+            site.municipality.as_bytes(),
+        ] {
+            fingerprint_input.extend_from_slice(&(field.len() as u64).to_be_bytes());
+            fingerprint_input.extend_from_slice(field);
+        }
+        fingerprint_input.extend_from_slice(&profile.to_be_bytes());
+        fingerprint_input.push(u8::from(site.coordinates_present));
+        fingerprint_input.extend_from_slice(&site.latitude.to_bits().to_be_bytes());
+        fingerprint_input.extend_from_slice(&site.longitude.to_bits().to_be_bytes());
+        let fingerprint = digest(&SHA256, &fingerprint_input);
         let project_id = Uuid::new_v4();
         let mut tx = self.pool.begin().await.map_err(db_error)?;
 
