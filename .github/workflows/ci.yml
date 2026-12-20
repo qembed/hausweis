@@ -342,7 +342,7 @@ jobs:
             sleep 2
           done
           docker exec -i project-documents-postgres psql -U postgres -v ON_ERROR_STOP=1 < services/project-documents-service/migrations/0001_project_documents.sql
-          docker exec project-documents-postgres psql -U postgres -v ON_ERROR_STOP=1 -c '\\dt'
+          docker exec project-documents-postgres psql -U postgres -v ON_ERROR_STOP=1 -c '\dt'
 
   passport-contracts:
     needs: changes
