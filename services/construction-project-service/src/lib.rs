@@ -230,11 +230,17 @@ impl ConstructionProjectServiceImpl {
 #[allow(refining_impl_trait)]
 impl ConstructionProjectService for ConstructionProjectServiceImpl {
     async fn create_construction_project(&self, context: RequestContext, request: ServiceRequest<'_, CreateConstructionProjectRequest>) -> ServiceResult<CreateConstructionProjectResponse> {
+        let site = request
+            .site
+            .as_option()
+            .map(|site| site.to_owned_message())
+            .transpose()
+            .map_err(|_| hausweis_service_runtime::internal_error("construction-project", "decode site message"))?;
         let request = CreateConstructionProjectRequest {
             idempotency_key: request.idempotency_key.to_string(),
             display_name: request.display_name.to_string(),
             house_profile: request.house_profile,
-            site: request.site.as_option().map(|site| site.to_owned_message()).into(),
+            site: site.into(),
             ..Default::default()
         };
         self.create(Self::actor(&context)?, request).await
@@ -251,13 +257,19 @@ impl ConstructionProjectService for ConstructionProjectServiceImpl {
         self.list(Self::actor(&context)?, request).await
     }
     async fn publish_project_baseline(&self, context: RequestContext, request: ServiceRequest<'_, PublishProjectBaselineRequest>) -> ServiceResult<PublishProjectBaselineResponse> {
+        let site = request
+            .site
+            .as_option()
+            .map(|site| site.to_owned_message())
+            .transpose()
+            .map_err(|_| hausweis_service_runtime::internal_error("construction-project", "decode site message"))?;
         let request = PublishProjectBaselineRequest {
             project_id: request.project_id.to_string(),
             expected_current_version: request.expected_current_version,
             change_reason: request.change_reason.to_string(),
             display_name: request.display_name.to_string(),
             house_profile: request.house_profile,
-            site: request.site.as_option().map(|site| site.to_owned_message()).into(),
+            site: site.into(),
             ..Default::default()
         };
         self.publish_baseline(Self::actor(&context)?, request).await
