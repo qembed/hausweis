@@ -1,0 +1,173 @@
+syntax = "proto3";
+
+package hausweis.project_documents.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service ProjectDocumentsService {
+  rpc CreateDocument(CreateDocumentRequest) returns (CreateDocumentResponse);
+  rpc CreateDocumentUpload(CreateDocumentUploadRequest) returns (CreateDocumentUploadResponse);
+  rpc FinalizeDocumentUpload(FinalizeDocumentUploadRequest) returns (FinalizeDocumentUploadResponse);
+  rpc GetDocument(GetDocumentRequest) returns (GetDocumentResponse);
+  rpc ListProjectDocuments(ListProjectDocumentsRequest) returns (ListProjectDocumentsResponse);
+  rpc GetDocumentVersion(GetDocumentVersionRequest) returns (GetDocumentVersionResponse);
+  rpc CreateDocumentDownload(CreateDocumentDownloadRequest) returns (CreateDocumentDownloadResponse);
+  rpc ArchiveDocument(ArchiveDocumentRequest) returns (ArchiveDocumentResponse);
+}
+
+enum ProjectDocumentType {
+  PROJECT_DOCUMENT_TYPE_UNSPECIFIED = 0;
+  PROJECT_DOCUMENT_TYPE_ARCHITECTURAL_PROJECT = 1;
+  PROJECT_DOCUMENT_TYPE_PERMIT = 2;
+  PROJECT_DOCUMENT_TYPE_DESIGN_DRAWING = 3;
+  PROJECT_DOCUMENT_TYPE_ENGINEERING_DOCUMENT = 4;
+  PROJECT_DOCUMENT_TYPE_GEOTECHNICAL_REPORT = 5;
+  PROJECT_DOCUMENT_TYPE_CALCULATION = 6;
+  PROJECT_DOCUMENT_TYPE_CERTIFICATE = 7;
+  PROJECT_DOCUMENT_TYPE_CONTRACT_DOCUMENT = 8;
+  PROJECT_DOCUMENT_TYPE_OTHER = 9;
+}
+
+enum ProjectDocumentClassification {
+  PROJECT_DOCUMENT_CLASSIFICATION_UNSPECIFIED = 0;
+  PROJECT_DOCUMENT_CLASSIFICATION_PROJECT_CONFIDENTIAL = 1;
+}
+
+enum ProjectDocumentState {
+  PROJECT_DOCUMENT_STATE_UNSPECIFIED = 0;
+  PROJECT_DOCUMENT_STATE_ACTIVE = 1;
+  PROJECT_DOCUMENT_STATE_ARCHIVED = 2;
+}
+
+enum DocumentScanState {
+  DOCUMENT_SCAN_STATE_UNSPECIFIED = 0;
+  DOCUMENT_SCAN_STATE_PENDING = 1;
+  DOCUMENT_SCAN_STATE_CLEAN = 2;
+  DOCUMENT_SCAN_STATE_INFECTED = 3;
+  DOCUMENT_SCAN_STATE_ERROR = 4;
+  DOCUMENT_SCAN_STATE_MANUAL_REVIEW = 5;
+}
+
+message ProjectDocument {
+  string document_id = 1;
+  string project_id = 2;
+  ProjectDocumentType document_type = 3;
+  string display_name = 4;
+  ProjectDocumentClassification classification = 5;
+  ProjectDocumentState state = 6;
+  uint64 current_version = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message ProjectDocumentVersion {
+  string document_id = 1;
+  uint64 version = 2;
+  uint64 baseline_version = 3;
+  string original_sha256 = 4;
+  uint64 size_bytes = 5;
+  string detected_media_type = 6;
+  string original_filename = 7;
+  DocumentScanState scan_state = 8;
+  google.protobuf.Timestamp uploaded_at = 9;
+  google.protobuf.Timestamp finalized_at = 10;
+  google.protobuf.Timestamp scanned_at = 11;
+  string uploaded_by_user_id = 12;
+  uint64 supersedes_version = 13;
+}
+
+message RequiredUploadHeader {
+  string name = 1;
+  string value = 2;
+}
+
+message CreateDocumentRequest {
+  string project_id = 1;
+  uint64 baseline_version = 2;
+  string idempotency_key = 3;
+  ProjectDocumentType document_type = 4;
+  string display_name = 5;
+  ProjectDocumentClassification classification = 6;
+  string original_filename = 7;
+  string declared_media_type = 8;
+  uint64 expected_size_bytes = 9;
+  string expected_sha256 = 10;
+}
+message CreateDocumentResponse {
+  ProjectDocument document = 1;
+  ProjectDocumentVersion version = 2;
+  string upload_intent_id = 3;
+  string upload_url = 4;
+  repeated RequiredUploadHeader required_headers = 5;
+  google.protobuf.Timestamp upload_url_expires_at = 6;
+}
+
+message CreateDocumentUploadRequest {
+  string document_id = 1;
+  uint64 expected_current_version = 2;
+  uint64 baseline_version = 3;
+  string idempotency_key = 4;
+  string original_filename = 5;
+  string declared_media_type = 6;
+  uint64 expected_size_bytes = 7;
+  string expected_sha256 = 8;
+}
+message CreateDocumentUploadResponse {
+  ProjectDocumentVersion version = 1;
+  string upload_intent_id = 2;
+  string upload_url = 3;
+  repeated RequiredUploadHeader required_headers = 4;
+  google.protobuf.Timestamp upload_url_expires_at = 5;
+}
+
+message FinalizeDocumentUploadRequest {
+  string upload_intent_id = 1;
+}
+message FinalizeDocumentUploadResponse {
+  ProjectDocument document = 1;
+  ProjectDocumentVersion version = 2;
+}
+
+message GetDocumentRequest {
+  string document_id = 1;
+}
+message GetDocumentResponse {
+  ProjectDocument document = 1;
+  repeated ProjectDocumentVersion versions = 2;
+}
+
+message ListProjectDocumentsRequest {
+  string project_id = 1;
+  uint32 page_size = 2;
+  string page_token = 3;
+  ProjectDocumentType document_type = 4;
+}
+message ListProjectDocumentsResponse {
+  repeated ProjectDocument documents = 1;
+  string next_page_token = 2;
+}
+
+message GetDocumentVersionRequest {
+  string document_id = 1;
+  uint64 version = 2;
+}
+message GetDocumentVersionResponse {
+  ProjectDocumentVersion version = 1;
+}
+
+message CreateDocumentDownloadRequest {
+  string document_id = 1;
+  uint64 version = 2;
+}
+message CreateDocumentDownloadResponse {
+  string download_url = 1;
+  google.protobuf.Timestamp download_url_expires_at = 2;
+}
+
+message ArchiveDocumentRequest {
+  string document_id = 1;
+  string reason = 2;
+}
+message ArchiveDocumentResponse {
+  ProjectDocument document = 1;
+}

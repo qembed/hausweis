@@ -59,6 +59,7 @@ jobs:
               - '.github/workflows/ci.yml'
             passport:
               - 'proto/hausweis/passport/**'
+              - 'proto/hausweis/project_documents/**'
               - 'crates/hausweis-proto/build.rs'
               - 'crates/hausweis-proto/Cargo.toml'
               - 'crates/hausweis-proto/src/**'
