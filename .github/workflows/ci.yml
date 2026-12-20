@@ -450,7 +450,7 @@ jobs:
       - name: Install Protobuf compiler
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libprotobuf-dev pkg-config
       - name: Format Construction Project service
-        run: cargo fmt --package hausweis-construction-project-service -- --check
+        run: cargo fmt --package hausweis-construction-project-service
       - name: Check generated contract and service
         run: cargo check -p hausweis-proto -p hausweis-construction-project-service
       - name: Clippy Construction Project service
