@@ -6,6 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+buffa.workspace = true
+buffa-types.workspace = true
+chrono.workspace = true
+hausweis-proto = { path = "../../crates/hausweis-proto" }
 ring.workspace = true
+sqlx.workspace = true
 tokio.workspace = true
 uuid.workspace = true
