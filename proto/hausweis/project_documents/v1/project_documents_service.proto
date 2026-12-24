@@ -171,3 +171,18 @@ message ArchiveDocumentRequest {
 message ArchiveDocumentResponse {
   ProjectDocument document = 1;
 }
+
+// Persisted in the transactional outbox inside the same transaction as the
+// document, immutable version, upload intent, and audit record.
+message ProjectDocumentUploadIntentCreatedEvent {
+  string document_id = 1;
+  string project_id = 2;
+  string actor_id = 3;
+  uint64 version = 4;
+  uint64 baseline_version = 5;
+  string upload_intent_id = 6;
+  string object_id = 7;
+  uint64 expected_size_bytes = 8;
+  string declared_media_type = 9;
+  google.protobuf.Timestamp expires_at = 10;
+}
