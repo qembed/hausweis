@@ -9,6 +9,7 @@ license.workspace = true
 buffa.workspace = true
 hausweis-auth-context = { path = "../../crates/hausweis-auth-context" }
 buffa-types.workspace = true
+connectrpc.workspace = true
 chrono.workspace = true
 hausweis-proto = { path = "../../crates/hausweis-proto" }
 ring.workspace = true
