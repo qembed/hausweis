@@ -7,10 +7,13 @@ license.workspace = true
 
 [dependencies]
 buffa.workspace = true
+auth-context = { package = "hausweis-auth-context", path = "../../crates/hausweis-auth-context" }
 buffa-types.workspace = true
 chrono.workspace = true
 hausweis-proto = { path = "../../crates/hausweis-proto" }
 ring.workspace = true
+reqwest.workspace = true
+hausweis-service-runtime = { path = "../../crates/hausweis-service-runtime" }
 sqlx.workspace = true
 tokio.workspace = true
 uuid.workspace = true
