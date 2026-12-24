@@ -11,8 +11,7 @@ use hausweis_proto::proto::hausweis::{
         CreateDocumentUploadResponse, FinalizeDocumentUploadRequest,
         FinalizeDocumentUploadResponse, GetDocumentRequest, GetDocumentResponse,
         GetDocumentVersionRequest, GetDocumentVersionResponse, ListProjectDocumentsRequest,
-        ListProjectDocumentsResponse, ProjectDocument, ProjectDocumentClassification,
-        ProjectDocumentState, ProjectDocumentType, ProjectDocumentVersion,
+        ListProjectDocumentsResponse, ProjectDocument, ProjectDocumentState, ProjectDocumentVersion,
         ProjectDocumentsService, CreateDocumentDownloadRequest,
         CreateDocumentDownloadResponse, ArchiveDocumentRequest, ArchiveDocumentResponse,
         DocumentScanState, RequiredUploadHeader,
@@ -26,9 +25,6 @@ use crate::{
     repository::{CreateDocumentCommand, RepositoryError, create_document_with_upload_intent},
     storage::{ObjectKey, StorageAdapter, StorageError, UploadConstraints},
 };
-
-const CREATE_DOCUMENT_METHOD: &str =
-    "/hausweis.project_documents.v1.ProjectDocumentsService/CreateDocument";
 
 #[derive(Clone)]
 pub struct ProjectDocumentsServiceImpl {
@@ -121,7 +117,7 @@ impl ProjectDocumentsServiceImpl {
         }
     }
 
-    async fn create_document(
+    async fn handle_create_document(
         &self,
         context: RequestContext,
         request: ServiceRequest<'_, CreateDocumentRequest>,
@@ -199,7 +195,6 @@ impl ProjectDocumentsServiceImpl {
             detected_media_type: String::new(),
             original_filename: request.original_filename.to_string(),
             scan_state: DocumentScanState::DOCUMENT_SCAN_STATE_PENDING.into(),
-            
             uploaded_by_user_id: actor_id.to_string(),
             ..Default::default()
         };
