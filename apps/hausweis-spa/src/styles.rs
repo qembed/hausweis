@@ -36,42 +36,48 @@ fn at_rules() {
 
 /// Design tokens. Components and layout use only these custom properties.
 fn tokens() {
-    // Breakpoints cannot be custom properties inside @media; they are fixed here and
+    // Breakpoints cannot be custom properties inside @media; they are fixed in `AT_RULES` and
     // repeated literally: --bp-md = 48rem (768px), --bp-lg = 64rem (1024px).
     stylesheet!(":root", {
         .style("color-scheme", "light")
-        // Color primitives
-        .style("--green-50", "#f3f5f2")
-        .style("--green-100", "#e6ebe5")
-        .style("--green-200", "#d6ddd6")
-        .style("--green-300", "#b9c6bb")
-        .style("--green-500", "#65816c")
-        .style("--green-600", "#4f6a56")
-        .style("--green-700", "#3f5546")
-        .style("--ink-900", "#202923")
-        .style("--ink-700", "#405046")
-        .style("--ink-500", "#657168")
+        // Color primitives: navy ink, blue/violet brand, cyan accent, tints and lines.
+        .style("--navy-900", "#0f1b3d")
+        .style("--navy-600", "#4a5878")
+        .style("--navy-400", "#66739a")
+        .style("--blue-50", "#eef3ff")
+        .style("--blue-100", "#e6eeff")
+        .style("--blue-200", "#d6e0f5")
+        .style("--blue-300", "#bfcbea")
+        .style("--blue-400", "#9db0e8")
+        .style("--brand-from", "#2448e8")
+        .style("--brand-to", "#6d35e8")
+        .style("--brand-blue", "#2f5bff")
+        .style("--brand-cyan", "#06b6d4")
+        .style("--brand-link", "#1b3fbf")
         .style("--amber-100", "#fbf0d6")
         .style("--amber-700", "#7a5a12")
         .style("--red-100", "#fbe4e1")
         .style("--red-600", "#b42318")
         .style("--red-700", "#912018")
-        .style("--blue-100", "#e3edf9")
-        .style("--blue-700", "#1f4f8a")
         .style("--white", "#ffffff")
         // Semantic colors
-        .style("--color-bg", "var(--green-50)")
-        .style("--color-surface", "#fbfcfa")
+        .style("--color-bg", "#f3f6ff")
+        .style("--color-surface", "var(--white)")
         .style("--color-surface-raised", "var(--white)")
-        .style("--color-surface-hover", "var(--green-100)")
-        .style("--color-border", "var(--green-200)")
-        .style("--color-border-strong", "var(--green-300)")
-        .style("--color-text", "var(--ink-900)")
-        .style("--color-text-muted", "var(--ink-500)")
-        .style("--color-primary", "var(--green-600)")
-        .style("--color-primary-hover", "var(--green-700)")
+        .style("--color-surface-glass", "rgb(255 255 255 / 85%)")
+        .style("--color-surface-soft", "rgb(255 255 255 / 70%)")
+        .style("--color-surface-hover", "var(--blue-50)")
+        .style("--color-border", "var(--blue-200)")
+        .style("--color-border-strong", "var(--blue-300)")
+        .style("--color-border-dashed", "var(--blue-400)")
+        .style("--color-text", "var(--navy-900)")
+        .style("--color-text-muted", "var(--navy-600)")
+        .style("--color-placeholder", "var(--navy-400)")
+        .style("--color-primary", "var(--brand-from)")
+        .style("--color-primary-hover", "var(--brand-link)")
         .style("--color-on-primary", "var(--white)")
-        .style("--color-focus", "#2b6cb0")
+        .style("--color-link", "var(--brand-link)")
+        .style("--color-focus", "var(--brand-blue)")
         .style("--color-success-bg", "#e2f1e5")
         .style("--color-success-fg", "#1d5a2c")
         .style("--color-warning-bg", "var(--amber-100)")
@@ -80,23 +86,31 @@ fn tokens() {
         .style("--color-danger-fg", "var(--red-700)")
         .style("--color-danger", "var(--red-600)")
         .style("--color-info-bg", "var(--blue-100)")
-        .style("--color-info-fg", "var(--blue-700)")
-        .style("--color-neutral-bg", "var(--green-100)")
-        .style("--color-neutral-fg", "var(--ink-700)")
-        .style("--color-backdrop", "rgb(32 41 35 / 45%)")
+        .style("--color-info-fg", "var(--brand-link)")
+        .style("--color-neutral-bg", "#eef2fb")
+        .style("--color-neutral-fg", "var(--navy-600)")
+        .style("--color-backdrop", "rgb(15 27 61 / 45%)")
+        // Page background: blueprint grid (24px / 120px) with cyan and violet glows in the corners.
+        .style("--grid-minor", "rgb(47 91 255 / 5%)")
+        .style("--grid-major", "rgb(47 91 255 / 10%)")
+        .style("--glow-cyan", "rgb(6 182 212 / 20%)")
+        .style("--glow-violet", "rgb(124 58 237 / 14%)")
+        // Gradient of the primary action
+        .style("--gradient-primary", "linear-gradient(135deg, var(--brand-from), var(--brand-to))")
         // Typography
-        .style("--font-sans", "Inter, ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif")
-        .style("--font-size-xs", "0.75rem")
-        .style("--font-size-sm", "0.875rem")
+        .style("--font-sans", "Manrope, ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif")
+        .style("--font-mono", "\"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, monospace")
+        .style("--font-size-xs", "0.8125rem")
+        .style("--font-size-sm", "0.9375rem")
         .style("--font-size-md", "1rem")
-        .style("--font-size-lg", "1.25rem")
+        .style("--font-size-lg", "1.125rem")
         .style("--font-size-xl", "1.75rem")
-        .style("--font-size-2xl", "clamp(1.75rem, 4vw, 2.5rem)")
-        .style("--font-weight-regular", "400")
-        .style("--font-weight-medium", "600")
-        .style("--font-weight-bold", "750")
+        .style("--font-size-2xl", "clamp(1.75rem, 4vw, 2.125rem)")
+        .style("--font-weight-regular", "500")
+        .style("--font-weight-medium", "700")
+        .style("--font-weight-bold", "800")
         .style("--line-height-tight", "1.2")
-        .style("--line-height-base", "1.55")
+        .style("--line-height-base", "1.5")
         // Spacing scale (4px base)
         .style("--space-1", "0.25rem")
         .style("--space-2", "0.5rem")
@@ -106,17 +120,18 @@ fn tokens() {
         .style("--space-6", "2rem")
         .style("--space-7", "3rem")
         .style("--space-8", "4rem")
+        .style("--space-card", "1.75rem")
         // Radii and shadows
-        .style("--radius-sm", "6px")
-        .style("--radius-md", "10px")
-        .style("--radius-lg", "16px")
+        .style("--radius-control", "12px")
+        .style("--radius-card", "20px")
         .style("--radius-pill", "999px")
-        .style("--shadow-sm", "0 1px 2px rgb(32 41 35 / 8%)")
-        .style("--shadow-md", "0 4px 16px rgb(32 41 35 / 12%)")
+        .style("--shadow-card", "0 12px 32px rgb(47 91 255 / 10%)")
+        .style("--shadow-button", "0 8px 20px rgb(47 91 255 / 32%)")
+        .style("--shadow-modal", "0 24px 56px rgb(15 27 61 / 24%)")
         // Interactive elements
-        .style("--control-height", "2.5rem")
-        .style("--control-height-sm", "2rem")
-        .style("--control-padding-x", "var(--space-4)")
+        .style("--control-height", "3rem")
+        .style("--control-height-sm", "2.5rem")
+        .style("--control-padding-x", "var(--space-5)")
         .style("--focus-ring", "0 0 0 3px var(--color-focus)")
         .style("--disabled-opacity", "0.55")
         .style("--transition-fast", "120ms ease")
@@ -137,10 +152,14 @@ fn reset() {
     stylesheet!("body", {
         .style("margin", "0")
         .style("min-width", "20rem")
-        .style("background", "var(--color-bg)")
+        .style("background-color", "var(--color-bg)")
+        .style("background-image", "radial-gradient(520px 380px at 100% 0%, var(--glow-cyan), transparent), radial-gradient(520px 420px at 0% 100%, var(--glow-violet), transparent), linear-gradient(var(--grid-major) 1px, transparent 1px), linear-gradient(90deg, var(--grid-major) 1px, transparent 1px), linear-gradient(var(--grid-minor) 1px, transparent 1px), linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px)")
+        .style("background-size", "100% 100%, 100% 100%, 120px 120px, 120px 120px, 24px 24px, 24px 24px")
+        .style("background-attachment", "fixed")
         .style("color", "var(--color-text)")
         .style("font-family", "var(--font-sans)")
         .style("font-size", "var(--font-size-md)")
+        .style("font-weight", "var(--font-weight-regular)")
         .style("line-height", "var(--line-height-base)")
     });
     stylesheet!("h1, h2, h3, p, ul, dl, dd, figure", {
@@ -157,7 +176,7 @@ fn reset() {
         .style("cursor", "pointer")
     });
     stylesheet!("a", {
-        .style("color", "var(--color-primary)")
+        .style("color", "var(--color-link)")
     });
     stylesheet!("table", {
         .style("border-collapse", "collapse")
@@ -197,7 +216,7 @@ fn layout() {
         .style("top", "var(--space-3)")
         .style("z-index", "30")
         .style("padding", "var(--space-2) var(--space-4)")
-        .style("border-radius", "var(--radius-sm)")
+        .style("border-radius", "var(--radius-control)")
         .style("background", "var(--color-surface-raised)")
         .style("transform", "translateY(-200%)")
     });
@@ -211,7 +230,7 @@ fn layout() {
         .style("height", "100vh")
         .style("padding", "var(--space-5) var(--space-4)")
         .style("border-right", "1px solid var(--color-border)")
-        .style("background", "var(--color-surface)")
+        .style("background", "var(--color-surface-glass)")
     });
     stylesheet!(".brand", {
         .style("margin-bottom", "var(--space-5)")
@@ -230,8 +249,8 @@ fn layout() {
         .style("align-items", "center")
         .style("min-height", "var(--control-height)")
         .style("padding", "0 var(--space-3)")
-        .style("border-radius", "var(--radius-sm)")
-        .style("color", "var(--ink-700)")
+        .style("border-radius", "var(--radius-control)")
+        .style("color", "var(--color-text-muted)")
         .style("font-size", "var(--font-size-sm)")
         .style("text-decoration", "none")
         .style("transition", "background var(--transition-fast)")
@@ -240,7 +259,7 @@ fn layout() {
         .style("background", "var(--color-surface-hover)")
     });
     stylesheet!(".nav-link.active", {
-        .style("background", "var(--green-100)")
+        .style("background", "var(--blue-100)")
         .style("color", "var(--color-text)")
         .style("font-weight", "var(--font-weight-medium)")
     });
@@ -260,7 +279,7 @@ fn layout() {
         .style("min-height", "3.5rem")
         .style("padding", "var(--space-2) clamp(var(--space-4), 4vw, var(--space-7))")
         .style("border-bottom", "1px solid var(--color-border)")
-        .style("background", "var(--color-bg)")
+        .style("background", "var(--color-surface-glass)")
     });
     stylesheet!(".topbar-title", {
         .style("font-weight", "var(--font-weight-medium)")
@@ -291,6 +310,7 @@ fn layout() {
     });
     stylesheet!(".page-title", {
         .style("font-size", "var(--font-size-2xl)")
+        .style("font-weight", "var(--font-weight-bold)")
         .style("line-height", "var(--line-height-tight)")
         .style("letter-spacing", "-0.04em")
     });
@@ -342,23 +362,25 @@ fn components() {
         .style("gap", "var(--space-2)")
         .style("min-height", "var(--control-height)")
         .style("padding", "0 var(--control-padding-x)")
-        .style("border", "1px solid transparent")
-        .style("border-radius", "var(--radius-sm)")
-        .style("font-size", "var(--font-size-sm)")
+        .style("border", "1.5px solid transparent")
+        .style("border-radius", "var(--radius-control)")
+        .style("font-size", "var(--font-size-md)")
         .style("font-weight", "var(--font-weight-medium)")
         .style("text-decoration", "none")
-        .style("transition", "background var(--transition-fast), border-color var(--transition-fast)")
+        .style("transition", "background var(--transition-fast), border-color var(--transition-fast), filter var(--transition-fast)")
     });
     stylesheet!(".btn-sm", {
         .style("min-height", "var(--control-height-sm)")
-        .style("padding", "0 var(--space-3)")
+        .style("padding", "0 var(--space-4)")
+        .style("font-size", "var(--font-size-sm)")
     });
     stylesheet!(".btn-primary", {
-        .style("background", "var(--color-primary)")
+        .style("background", "var(--gradient-primary)")
         .style("color", "var(--color-on-primary)")
+        .style("box-shadow", "var(--shadow-button)")
     });
     stylesheet!(".btn-primary:hover", {
-        .style("background", "var(--color-primary-hover)")
+        .style("filter", "brightness(0.92)")
     });
     stylesheet!(".btn-secondary", {
         .style("background", "var(--color-surface-raised)")
@@ -410,10 +432,13 @@ fn components() {
     stylesheet!(".input", {
         .style("width", "100%")
         .style("min-height", "var(--control-height)")
-        .style("padding", "0 var(--space-3)")
-        .style("border", "1px solid var(--color-border-strong)")
-        .style("border-radius", "var(--radius-sm)")
+        .style("padding", "0 var(--space-4)")
+        .style("border", "1.5px solid var(--color-border-strong)")
+        .style("border-radius", "var(--radius-control)")
         .style("background", "var(--color-surface-raised)")
+    });
+    stylesheet!(".input::placeholder", {
+        .style("color", "var(--color-placeholder)")
     });
     stylesheet!(".input:hover", {
         .style("border-color", "var(--color-primary)")
@@ -435,11 +460,11 @@ fn components() {
     });
     // Card
     stylesheet!(".card", {
-        .style("padding", "var(--space-5)")
+        .style("padding", "var(--space-card)")
         .style("border", "1px solid var(--color-border)")
-        .style("border-radius", "var(--radius-lg)")
+        .style("border-radius", "var(--radius-card)")
         .style("background", "var(--color-surface)")
-        .style("box-shadow", "var(--shadow-sm)")
+        .style("box-shadow", "var(--shadow-card)")
     });
     stylesheet!(".card-title", {
         .style("margin-bottom", "var(--space-4)")
@@ -457,7 +482,8 @@ fn components() {
         .style("width", "0.5rem")
         .style("height", "0.5rem")
         .style("border-radius", "50%")
-        .style("background", "#d6a64b")
+        .style("background", "var(--brand-cyan)")
+        .style("box-shadow", "0 0 0 4px rgb(6 182 212 / 22%)")
         .style("content", "\"\"")
     });
     stylesheet!(".details", {
@@ -506,8 +532,8 @@ fn components() {
         .style("justify-content", "space-between")
         .style("gap", "var(--space-3)")
         .style("padding", "var(--space-4)")
-        .style("border-radius", "var(--radius-md)")
-        .style("box-shadow", "var(--shadow-sm)")
+        .style("border-radius", "var(--radius-control)")
+        .style("box-shadow", "var(--shadow-card)")
     });
     stylesheet!(".alert-title", {
         .style("font-weight", "var(--font-weight-medium)")
@@ -558,9 +584,9 @@ fn components() {
         .style("align-items", "flex-start")
         .style("gap", "var(--space-3)")
         .style("padding", "var(--space-6) var(--space-5)")
-        .style("border", "1px dashed var(--color-border-strong)")
-        .style("border-radius", "var(--radius-lg)")
-        .style("background", "var(--color-surface)")
+        .style("border", "2px dashed var(--color-border-dashed)")
+        .style("border-radius", "var(--radius-card)")
+        .style("background", "var(--color-surface-soft)")
     });
     stylesheet!(".empty-title", {
         .style("font-size", "var(--font-size-lg)")
@@ -573,7 +599,7 @@ fn components() {
     stylesheet!(".table-wrap", {
         .style("overflow-x", "auto")
         .style("border", "1px solid var(--color-border)")
-        .style("border-radius", "var(--radius-lg)")
+        .style("border-radius", "var(--radius-card)")
         .style("background", "var(--color-surface)")
     });
     stylesheet!(".table", {
@@ -608,10 +634,10 @@ fn components() {
         .style("width", "min(32rem, calc(100vw - 2 * var(--space-4)))")
         .style("padding", "var(--space-5)")
         .style("border", "0")
-        .style("border-radius", "var(--radius-lg)")
+        .style("border-radius", "var(--radius-card)")
         .style("background", "var(--color-surface-raised)")
         .style("color", "var(--color-text)")
-        .style("box-shadow", "var(--shadow-md)")
+        .style("box-shadow", "var(--shadow-modal)")
     });
     stylesheet!(".modal::backdrop", {
         .style("background", "var(--color-backdrop)")
