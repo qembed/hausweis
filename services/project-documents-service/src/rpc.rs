@@ -186,10 +186,7 @@ impl ProjectDocumentsServiceImpl {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| {
-                hausweis_service_runtime::internal_error(
-                    "project-documents",
-                    "read system clock",
-                )
+                hausweis_service_runtime::internal_error("project-documents", "read system clock")
             })?
             .as_secs() as i64;
 
