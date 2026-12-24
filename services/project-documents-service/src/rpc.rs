@@ -234,7 +234,7 @@ fn map_storage_error(error: StorageError) -> ConnectError {
 #[allow(refining_impl_trait)]
 impl ProjectDocumentsService for ProjectDocumentsServiceImpl {
     async fn create_document(&self, context: RequestContext, request: ServiceRequest<'_, CreateDocumentRequest>) -> ServiceResult<CreateDocumentResponse> {
-        self.create_document(context, request).await
+        self.handle_create_document(context, request).await
     }
 
     async fn create_document_upload(&self, _context: RequestContext, _request: ServiceRequest<'_, CreateDocumentUploadRequest>) -> ServiceResult<CreateDocumentUploadResponse> {
