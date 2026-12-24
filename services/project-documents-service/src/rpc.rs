@@ -144,7 +144,7 @@ impl ProjectDocumentsServiceImpl {
             project_id,
             baseline_version: request.baseline_version,
             document_type,
-            display_name: request.display_name.to_string(),
+            display_name: request.display_name.trim().to_owned(),
             original_filename: request.original_filename.to_string(),
             declared_media_type: request.declared_media_type.to_string(),
             expected_size_bytes: request.expected_size_bytes,
@@ -181,9 +181,9 @@ impl ProjectDocumentsServiceImpl {
         let document = ProjectDocument {
             document_id: created.document_id.to_string(),
             project_id: created.project_id.to_string(),
-            document_type: ProjectDocumentType::try_from(document_type).unwrap_or(ProjectDocumentType::PROJECT_DOCUMENT_TYPE_UNSPECIFIED).into(),
+            document_type: request.document_type.into(),
             display_name: request.display_name.to_string(),
-            classification: ProjectDocumentClassification::PROJECT_DOCUMENT_CLASSIFICATION_PROJECT_CONFIDENTIAL.into(),
+            classification: request.classification.into(),
             state: ProjectDocumentState::PROJECT_DOCUMENT_STATE_ACTIVE.into(),
             current_version: created.version,
             created_at: Some(timestamp.clone()).into(),
@@ -194,12 +194,12 @@ impl ProjectDocumentsServiceImpl {
             document_id: created.document_id.to_string(),
             version: created.version,
             baseline_version: created.baseline_version,
-            original_sha256: request.expected_sha256.to_string(),
+            original_sha256: String::new(),
             size_bytes: created.expected_size_bytes,
             detected_media_type: String::new(),
             original_filename: request.original_filename.to_string(),
             scan_state: DocumentScanState::DOCUMENT_SCAN_STATE_PENDING.into(),
-            uploaded_at: Some(timestamp).into(),
+            
             uploaded_by_user_id: actor_id.to_string(),
             ..Default::default()
         };
@@ -219,7 +219,7 @@ fn map_repository_error(error: RepositoryError) -> ConnectError {
     match error {
         RepositoryError::InvalidRequest(message) => ConnectError::invalid_argument(message),
         RepositoryError::IdempotencyConflict => ConnectError::already_exists("idempotency_key was used with a different request"),
-        RepositoryError::Database(_) => hausweis_service_runtime::database_error(error, "project-documents", "create document"),
+        RepositoryError::Database(database_error) => hausweis_service_runtime::database_error(database_error, "project-documents", "create document"),
     }
 }
 
