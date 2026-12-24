@@ -83,9 +83,9 @@ ConnectRPC реализует тот же trait и подставляется т
 - `src/page_meta.rs` — чистые названия разделов и заголовок вкладки;
 - `src/ui.rs`, `src/pages.rs`, `src/app.rs`, `src/platform.rs` — компоненты, экраны, оболочка и мосты к браузерным API (только wasm);
 - `tests/smoke.rs` — браузерные smoke-тесты;
-- `styles/` — design tokens, reset, layout, компоненты.
+- `src/styles.rs` — глобальные стили (design tokens, reset, layout, компоненты): `dominator::stylesheet!`, регистрируются один раз в `start()` (только wasm). Правила `@media` и `@keyframes` `stylesheet!` выразить не может — они лежат строкой `AT_RULES` в том же файле.
 
-Всё, кроме `ui`, `pages`, `app` и `platform`, тестируется нативным `cargo test`.
+Всё, кроме `ui`, `pages`, `app`, `platform` и `styles`, тестируется нативным `cargo test`.
 
 ## FRP-соглашения
 

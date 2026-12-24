@@ -24,7 +24,6 @@ export default {
         copy({
             targets: [
                 { src: "index.html", dest: "dist" },
-                { src: "styles/*.css", dest: "dist/styles" },
             ],
             hook: "writeBundle",
         }),

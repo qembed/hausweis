@@ -13,6 +13,8 @@ mod platform;
 pub mod route;
 pub mod state;
 #[cfg(target_arch = "wasm32")]
+mod styles;
+#[cfg(target_arch = "wasm32")]
 mod ui;
 pub mod usecase;
 
@@ -34,6 +36,7 @@ pub fn mount(parent: &web_sys::Node, context: Rc<state::AppContext>) -> dominato
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(start)]
 pub fn start() {
+    styles::install();
     let query = web_sys::window()
         .and_then(|window| window.location().search().ok())
         .unwrap_or_default();
