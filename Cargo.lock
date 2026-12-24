@@ -1293,7 +1293,12 @@ dependencies = [
 name = "hausweis-project-documents-service"
 version = "0.1.0"
 dependencies = [
+ "buffa",
+ "buffa-types",
+ "chrono",
+ "hausweis-proto",
  "ring",
+ "sqlx",
  "tokio",
  "uuid",
 ]
