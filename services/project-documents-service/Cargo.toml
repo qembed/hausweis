@@ -7,7 +7,7 @@ license.workspace = true
 
 [dependencies]
 buffa.workspace = true
-auth-context = { package = "hausweis-auth-context", path = "../../crates/hausweis-auth-context" }
+hausweis-auth-context = { path = "../../crates/hausweis-auth-context" }
 buffa-types.workspace = true
 chrono.workspace = true
 hausweis-proto = { path = "../../crates/hausweis-proto" }
