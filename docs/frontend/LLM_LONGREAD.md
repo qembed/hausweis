@@ -2,9 +2,9 @@
 
 > **Назначение:** расширенная рабочая инструкция для LLM-агентов, которые проектируют, генерируют, изменяют или проверяют frontend hAusWeis.
 >
-> **Обязательное чтение:** сначала \`docs/frontend/LLM.md\`, затем этот документ перед любой frontend-задачей.
+> **Обязательное чтение:** сначала `docs/frontend/LLM.md`, затем этот документ перед любой frontend-задачей.
 >
-> **Статус:** companion/longread к существующим правилам. Он не заменяет и не отменяет \`LLM.md\`, \`frontend-dominator-frp.md\` или \`spa-foundation.md\`.
+> **Статус:** companion/longread к существующим правилам. Он не заменяет и не отменяет `LLM.md`, `frontend-dominator-frp.md` или `spa-foundation.md`.
 
 ---
 
@@ -61,11 +61,11 @@
 
 Перед изменениями используй документы в следующем порядке:
 
-1. \`docs/frontend/spa-foundation.md\` — согласованная цель, ограничения и базовая архитектура SPA.
-2. \`docs/frontend/frontend-dominator-frp.md\` — архитектурные ограничения frontend и FRP.
-3. \`docs/frontend/LLM.md\` — практические правила, примеры из текущего кода и проверки.
-4. Этот файл \`docs/frontend/LLM_LONGREAD.md\` — расширенное объяснение того, как применять правила вместе.
-5. \`docs/frontend/LLM_HOW_TO_CODE_WITH_RUST-DOMINATOR.md\` и другие справочные материалы — дополнительные примеры и пояснения, если они не противоречат источникам выше.
+1. `docs/frontend/spa-foundation.md` — согласованная цель, ограничения и базовая архитектура SPA.
+2. `docs/frontend/frontend-dominator-frp.md` — архитектурные ограничения frontend и FRP.
+3. `docs/frontend/LLM.md` — практические правила, примеры из текущего кода и проверки.
+4. Этот файл `docs/frontend/LLM_LONGREAD.md` — расширенное объяснение того, как применять правила вместе.
+5. `docs/frontend/LLM_HOW_TO_CODE_WITH_RUST-DOMINATOR.md` и другие справочные материалы — дополнительные примеры и пояснения, если они не противоречат источникам выше.
 6. Текущий код, тесты, Cargo manifests, lock-файлы и CI — фактическое состояние реализации.
 
 Правила разрешения конфликтов:
@@ -73,7 +73,7 @@
 - Более высокий по приоритету документ имеет преимущество перед нижестоящим.
 - Конкретное, актуальное ограничение проекта имеет преимущество перед общей рекомендацией из учебного материала.
 - Фактические версии библиотек в lock-файлах имеют преимущество перед примерами, написанными для другой версии.
-- Код не становится архитектурным стандартом только потому, что он уже существует. Известные отклонения описаны в \`LLM.md\` и README SPA.
+- Код не становится архитектурным стандартом только потому, что он уже существует. Известные отклонения описаны в `LLM.md` и README SPA.
 - Если два нормативных источника конфликтуют или непонятно, какой из них актуален, не выбирай удобный вариант самостоятельно: зафиксируй конфликт и запроси решение владельца.
 
 Этот longread объясняет и систематизирует правила. Он не является разрешением ослаблять требования базовой инструкции.
@@ -108,12 +108,12 @@ Frontend — интерфейс платформы, а не место реал�
 
 Основной стек:
 - Rust;
-- \`wasm32-unknown-unknown\`;
+- `wasm32-unknown-unknown`;
 - Dominator 0.5.38;
 - futures-signals 0.3.34;
 - wasm-bindgen и совместимые browser bindings;
 - Rollup;
-- \`@wasm-ecosystem/rollup-plugin-rust\` согласно текущему package configuration;
+- `@wasm-ecosystem/rollup-plugin-rust` согласно текущему package configuration;
 - CSS с централизованными design tokens.
 
 Перед использованием API библиотеки:
@@ -129,7 +129,7 @@ Frontend — интерфейс платформы, а не место реал�
 
 Основной граф данных:
 
-\`\`\`text
+```text
 user / browser / network event
           |
           v
@@ -146,7 +146,7 @@ Dominator signal bindings
           |
           v
 DOM
-\`\`\`
+```
 
 DOM — отображение состояния, а не хранилище состояния.
 
@@ -185,17 +185,17 @@ DOM — отображение состояния, а не хранилище с
 ### 6.1. Храни только независимые факты
 
 Для фактов используй подходящие структуры:
-- \`Mutable<T>\`;
-- \`MutableVec<T>\`;
-- \`MutableBTreeMap<K, V>\`;
+- `Mutable<T>`;
+- `MutableVec<T>`;
+- `MutableBTreeMap<K, V>`;
 - обычные immutable values, если значение не меняется.
 
 Не создавай второй Mutable для значения, которое всегда можно вычислить из уже существующих фактов.
 
 Примеры дублирования:
-- \`phase\` плюс \`is_submitting\`;
-- \`items\` плюс вручную синхронизируемый \`items_count\`;
-- URL плюс отдельный \`Mutable<Route>\`;
+- `phase` плюс `is_submitting`;
+- `items` плюс вручную синхронизируемый `items_count`;
+- URL плюс отдельный `Mutable<Route>`;
 - исходные фильтры плюс вручную синхронизируемый список отфильтрованных строк.
 
 ### 6.2. У каждого факта один владелец записи
@@ -243,22 +243,22 @@ Pure function:
 
 ### 7.2. Signal combinators остаются чистыми
 
-В \`map\`, \`map_ref!\`, \`switch\`, \`filter\`, \`sort\` и других derivation combinators нельзя:
-- вызывать \`set\` или \`set_neq\`;
+В `map`, `map_ref!`, `switch`, `filter`, `sort` и других derivation combinators нельзя:
+- вызывать `set` или `set_neq`;
 - брать mutable lock ради изменения состояния;
 - выполнять network/storage I/O;
 - логировать как обязательный side effect;
 - запускать задачи;
-- получать меняющиеся значения скрытым \`get()\`, если они должны быть частью графа зависимостей.
+- получать меняющиеся значения скрытым `get()`, если они должны быть частью графа зависимостей.
 
 Все входы, влияющие на вычисление, должны быть выражены в signal graph.
 
 ### 7.3. Используй dedupe осознанно
 
-Перед \`child_signal\` и эффектами, которые не должны повторяться на эквивалентном значении, используй подходящий \`dedupe\` / \`dedupe_cloned\`.
+Перед `child_signal` и эффектами, которые не должны повторяться на эквивалентном значении, используй подходящий `dedupe` / `dedupe_cloned`.
 
 Важно понимать семантику:
-- \`child_signal\` заменяет дочернее поддерево при emission;
+- `child_signal` заменяет дочернее поддерево при emission;
 - лишнее emission может потерять фокус, локальное состояние DOM и подписки;
 - dedupe должен сравнивать именно тот derived value, который определяет необходимость обновления.
 
@@ -284,25 +284,25 @@ View не отвечает за:
 - retry policy;
 - ownership task;
 - ручное управление DOM;
-- чтение меняющегося состояния через \`get()\` для принятия решений.
+- чтение меняющегося состояния через `get()` для принятия решений.
 
 ### 8.2. Статические и динамические значения
 
 Статические значения задаются обычными методами. Динамические — соответствующими signal bindings.
 
-Для DOM-свойств input и других контролируемых элементов используй property bindings (\`prop_signal\`), когда меняется именно DOM property (\`value\`, \`checked\`, \`disabled\`). Не путай HTML attribute и текущее интерактивное property.
+Для DOM-свойств input и других контролируемых элементов используй property bindings (`prop_signal`), когда меняется именно DOM property (`value`, `checked`, `disabled`). Не путай HTML attribute и текущее интерактивное property.
 
 ### 8.3. Условный рендеринг
 
-Используй \`child_signal\` с \`Option<Dom>\` для действительно добавляемых/удаляемых поддеревьев. Используй \`visible_signal\`/visibility-подход, когда нужно сохранить DOM node и его subscriptions. Выбирай по lifecycle и UX, не по привычке.
+Используй `child_signal` с `Option<Dom>` для действительно добавляемых/удаляемых поддеревьев. Используй `visible_signal`/visibility-подход, когда нужно сохранить DOM node и его subscriptions. Выбирай по lifecycle и UX, не по привычке.
 
-Не используй \`then_some(html!(...))\` для дорогого или условного DOM, если важно ленивое создание. Используй ленивую closure форму \`then(|| ...)\`.
+Не используй `then_some(html!(...))` для дорогого или условного DOM, если важно ленивое создание. Используй ленивую closure форму `then(|| ...)`.
 
 ### 8.4. Не манипулируй DOM императивно
 
 Не используй:
-- \`document.get_element_by_id\` для поиска узлов приложения;
-- \`inner_html\` для обновления интерфейса;
+- `document.get_element_by_id` для поиска узлов приложения;
+- `inner_html` для обновления интерфейса;
 - ручной append/remove/replace для обычного UI;
 - собственный redraw loop;
 - сохранение Dom/Element как альтернативного state store.
@@ -311,7 +311,7 @@ View не отвечает за:
 
 ### 8.5. Не паникуй при рендеринге
 
-Не используй \`unwrap()\`, \`expect()\` или \`panic!\` в обычном пользовательском render path. Ошибки и отсутствие данных должны быть моделированы типами и показаны как состояния интерфейса.
+Не используй `unwrap()`, `expect()` или `panic!` в обычном пользовательском render path. Ошибки и отсутствие данных должны быть моделированы типами и показаны как состояния интерфейса.
 
 ## 9. События и команды
 
@@ -320,11 +320,11 @@ Event handler должен быть тонким:
 2. вызвать один named method или переданный callback;
 3. не содержать многошаговую бизнес-логику.
 
-Модель/команда проверяет инварианты сама. \`disabled\` у кнопки — UX affordance, не защита от повторного вызова.
+Модель/команда проверяет инварианты сама. `disabled` у кнопки — UX affordance, не защита от повторного вызова.
 
 Для неидемпотентной операции защита от повторного submit должна находиться внутри команды/use-case. UI должен показывать состояние отправки и блокировать повторный запуск, но серверная idempotency semantics остаётся backend responsibility.
 
-Если нужен \`prevent_default\`, используй preventable event options в соответствии с закреплённой версией Dominator. Не предполагай, что обычный passive event handler сможет отменить browser default.
+Если нужен `prevent_default`, используй preventable event options в соответствии с закреплённой версией Dominator. Не предполагай, что обычный passive event handler сможет отменить browser default.
 
 ## 10. Асинхронность, эффекты и жизненный цикл
 
@@ -345,7 +345,7 @@ Event handler должен быть тонким:
 - element-scoped future, если задача должна жить ровно столько, сколько DOM element;
 - detached task только для осознанно независимой операции с application-level result handling.
 
-Не запускай unmanaged \`spawn_local\` из view.
+Не запускай unmanaged `spawn_local` из view.
 
 ### 10.2. Latest-wins и ordered commands
 
@@ -361,7 +361,7 @@ Event handler должен быть тонким:
 
 ### 10.4. Не держи lock через await
 
-Не удерживай \`lock_ref\` или \`lock_mut\` во время async suspension. Сними snapshot до await, затем после результата выполни короткий переход состояния.
+Не удерживай `lock_ref` или `lock_mut` во время async suspension. Сними snapshot до await, затем после результата выполни короткий переход состояния.
 
 Не захватывай Rc владельца в future, которая хранится этим же владельцем: это может создать reference cycle и не дать task/model освободиться.
 
@@ -371,7 +371,7 @@ Effect не должен менять DOM. Он возвращает резул�
 
 ## 11. Коллекции и идентичность элементов
 
-Для динамических коллекций используй \`MutableVec\` / SignalVec и \`children_signal_vec\` согласно проектным примерам. Не пересоздавай весь список при изменении одной строки.
+Для динамических коллекций используй `MutableVec` / SignalVec и `children_signal_vec` согласно проектным примерам. Не пересоздавай весь список при изменении одной строки.
 
 Каждый элемент должен иметь стабильную идентичность:
 - типизированный ID;
@@ -379,7 +379,7 @@ Effect не должен менять DOM. Он возвращает резул�
 - обновление полей через signals;
 - удаление/перемещение по ID, не по потенциально устаревшему индексу.
 
-Не используй \`Mutable<Vec<T>>\` как замену signal vector для коллекций, которые часто изменяются и должны обновляться гранулярно.
+Не используй `Mutable<Vec<T>>` как замену signal vector для коллекций, которые часто изменяются и должны обновляться гранулярно.
 
 Сортировка и фильтрация должны сохранять корректную идентичность. Проверяй поведение при:
 - изменении одного элемента;
@@ -392,7 +392,7 @@ Effect не должен менять DOM. Он возвращает резул�
 
 URL — единственный источник текущего route. Используй Dominator routing API и чистое преобразование href → Route.
 
-Не храни зеркальный \`Mutable<Route>\`, который синхронизируется с browser history.
+Не храни зеркальный `Mutable<Route>`, который синхронизируется с browser history.
 
 ### 12.1. Pure route model
 
@@ -411,7 +411,7 @@ Route parsing, serialization, matching и title decisions — pure functions. Т
 
 ### 12.2. Навигация
 
-Используй согласованные Dominator routing helpers. Не изменяй напрямую \`window.location\` или \`history\` для обычной SPA-навигации.
+Используй согласованные Dominator routing helpers. Не изменяй напрямую `window.location` или `history` для обычной SPA-навигации.
 
 Внутренние ссылки должны сохранять нормальное поведение браузера: открытие в новой вкладке, Ctrl/Cmd-click, middle click и копирование адреса. Не используй helper, который безусловно перехватывает все модифицированные клики.
 
@@ -507,7 +507,7 @@ Mock provider должен поддерживать нужные сценари�
 
 Ориентировочная структура:
 
-\`\`\`text
+```text
 src/
   lib.rs
   prelude.rs
@@ -521,13 +521,13 @@ src/
   components/  # reusable presentation components
   screens/     # screen-specific composition
   app.rs       # application shell and route binding
-\`\`\`
+```
 
 Это логические границы, а не требование создавать все каталоги заранее.
 
 Направление зависимостей:
 
-\`\`\`text
+```text
 pure model / rules
         ^
       state
@@ -541,7 +541,7 @@ pure model / rules
      screens
         ^
        app
-\`\`\`
+```
 
 Нижние уровни не импортируют верхние. Pure model не зависит от Dominator, web_sys, async или transport. Не создавай абстракцию, пока у неё нет реального потребителя.
 
@@ -566,14 +566,14 @@ pure model / rules
 
 ### 17.3. WASM checks
 
-Используй команды, согласованные в текущем \`docs/frontend/LLM.md\`. В частности, проектная инструкция фиксирует:
+Используй команды, согласованные в текущем `docs/frontend/LLM.md`. В частности, проектная инструкция фиксирует:
 
-\`\`\`bash
+```bash
 cargo fmt -p hausweis-spa --check
 cargo clippy -p hausweis-spa --all-targets -- -D warnings
 cargo clippy -p hausweis-spa --target wasm32-unknown-unknown --lib --test smoke -- -D warnings
 cargo check -p hausweis-spa --target wasm32-unknown-unknown
-\`\`\`
+```
 
 Не заменяй эти команды произвольными проверками без причины. Browser smoke и CI отмечай как непроверенные, если они не запускались или не завершились.
 
@@ -593,7 +593,7 @@ cargo check -p hausweis-spa --target wasm32-unknown-unknown
 
 Перед кодом:
 
-1. Прочитай \`LLM.md\`, этот longread и релевантные архитектурные документы.
+1. Прочитай `LLM.md`, этот longread и релевантные архитектурные документы.
 2. Выполни git fetch и проверь актуальную базу ветки.
 3. Изучи целиком затрагиваемые модули, тесты, Cargo manifests и call sites.
 4. Определи facts, decisions, derivations, effects, routes и ownership.
@@ -682,7 +682,7 @@ Frontend feature считается готовой, если:
 
 ## 22. Краткая памятка для агента
 
-\`\`\`text
+```text
 1. Read LLM.md first; this file is the extended companion.
 2. Follow the project documents and the actual locked crate versions.
 3. Facts only in state; derived values only in signals.
@@ -696,12 +696,12 @@ Frontend feature считается готовой, если:
 11. Keep mock-only until the relevant backend contract is ready.
 12. Never claim checks that were not actually run.
 13. If an architecture decision is missing, ask the owner.
-\`\`\`
+```
 
 ---
 
 **Связанные документы**
-- \`docs/frontend/LLM.md\` — обязательная практическая инструкция и project-specific examples.
-- \`docs/frontend/frontend-dominator-frp.md\` — архитектурные FRP constraints.
-- \`docs/frontend/spa-foundation.md\` — SPA foundation scope and architecture.
-- \`docs/frontend/LLM_HOW_TO_CODE_WITH_RUST-DOMINATOR.md\` — дополнительный справочный материал.
+- `docs/frontend/LLM.md` — обязательная практическая инструкция и project-specific examples.
+- `docs/frontend/frontend-dominator-frp.md` — архитектурные FRP constraints.
+- `docs/frontend/spa-foundation.md` — SPA foundation scope and architecture.
+- `docs/frontend/LLM_HOW_TO_CODE_WITH_RUST-DOMINATOR.md` — дополнительный справочный материал.
