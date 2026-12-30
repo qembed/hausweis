@@ -248,7 +248,7 @@ impl ProjectDocumentsServiceImpl {
             ..Default::default()
         };
 
-        Ok(Response::ok(CreateDocumentResponse {
+        Response::ok(CreateDocumentResponse {
             document: Some(document).into(),
             version: Some(version).into(),
             upload_intent_id: created.upload_intent_id.to_string(),
@@ -265,7 +265,7 @@ impl ProjectDocumentsServiceImpl {
             upload_url_expires_at: Some(Timestamp::from_unix_secs(presigned.expires_at_unix))
                 .into(),
             ..Default::default()
-        }))
+        })
     }
 }
 
